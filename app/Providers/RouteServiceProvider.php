@@ -28,10 +28,24 @@ class RouteServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
         });
 
+        // Integrating systems pull in bulk, so they get their own, larger budget,
+        // counted per API key rather than per IP — several hospitals may share one
+        // outbound address.
+        RateLimiter::for('fhir', function (Request $request) {
+            $key = $request->attributes->get('api_key');
+
+            return Limit::perMinute(300)->by($key?->id ? "key:{$key->id}" : $request->ip());
+        });
+
         $this->routes(function () {
             Route::middleware('api')
                 ->prefix('api')
                 ->group(base_path('routes/api.php'));
+
+            // Stateless: no session, no CSRF — the caller is a server, not a browser.
+            Route::middleware(['api', 'throttle:fhir'])
+                ->prefix('fhir')
+                ->group(base_path('routes/fhir.php'));
 
             Route::middleware('web')
                 ->group(base_path('routes/web.php'));

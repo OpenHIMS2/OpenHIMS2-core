@@ -2,11 +2,25 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasConceptMappings;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class TerminologyTerm extends Model
 {
+    use HasConceptMappings;
+
     protected $fillable = ['category', 'term'];
+
+    public function categoryModel(): BelongsTo
+    {
+        return $this->belongsTo(TerminologyCategory::class, 'category', 'slug');
+    }
+
+    public function conceptText(): string
+    {
+        return $this->term;
+    }
 
     /**
      * All terminology categories — key is DB value, value is display label.

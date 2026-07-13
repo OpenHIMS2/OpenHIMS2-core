@@ -78,6 +78,10 @@
                    class="nav-link {{ request()->routeIs('admin.terminology*') ? 'active' : '' }}">
                     <i class="bi bi-journal-medical me-2"></i>Terminology Management
                 </a>
+                <a href="{{ route('admin.interoperability.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.interoperability*') ? 'active' : '' }}">
+                    <i class="bi bi-diagram-3-fill me-2"></i>Interoperability
+                </a>
                 <a href="{{ route('admin.system.index') }}"
                    class="nav-link {{ request()->routeIs('admin.system*') ? 'active' : '' }}">
                     <i class="bi bi-gear-fill me-2"></i>System Management

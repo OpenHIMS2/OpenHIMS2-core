@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\DrugName;
 use App\Models\DrugNameDefault;
+use App\Services\Terminology\RxNormLookup;
 use Illuminate\Http\Request;
 
 class DrugManagementController extends Controller
@@ -14,30 +15,72 @@ class DrugManagementController extends Controller
     private const FREQS  = ['mane','nocte','bd','tds','daily','EOD','SOS'];
 
     // GET /admin/drugs
-    public function index()
+    public function index(RxNormLookup $rxnorm)
     {
-        $drugs    = DrugName::orderBy('name')->with('default')->get();
+        $drugs    = DrugName::orderBy('name')->with(['default', 'mappings'])->get();
         $defaults = $drugs->filter(fn($d) => $d->default !== null)->values();
 
         return view('admin.drugs.index', [
-            'drugs'    => $drugs,
-            'defaults' => $defaults,
-            'types'    => self::TYPES,
-            'units'    => self::UNITS,
-            'freqs'    => self::FREQS,
+            'drugs'        => $drugs,
+            'defaults'     => $defaults,
+            'types'        => self::TYPES,
+            'units'        => self::UNITS,
+            'freqs'        => self::FREQS,
+            'rxnormSynced' => $rxnorm->isSynced(),
+            'rxnormCount'  => $rxnorm->count(),
         ]);
     }
 
     // POST /admin/drugs
     public function storeDrug(Request $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:200|unique:drug_names,name',
+        $data = $request->validate([
+            'name'           => 'required|string|max:200|unique:drug_names,name',
+            'rxnorm_code'    => 'nullable|string|max:64',
+            'rxnorm_display' => 'nullable|string|max:255',
         ]);
 
-        DrugName::create(['name' => trim($request->name)]);
+        $drug = DrugName::create(['name' => trim($data['name'])]);
 
-        return back()->with('success', 'Drug "' . $request->name . '" added.');
+        // A drug can be saved uncoded — the terminology server may be unreachable,
+        // or the drug may genuinely have no RxNorm concept. It is then flagged as
+        // uncoded in the list and can be mapped later.
+        if (! empty($data['rxnorm_code'])) {
+            $drug->addMapping('rxnorm', $data['rxnorm_code'], $data['rxnorm_display'] ?? null);
+        }
+
+        return back()->with('success', empty($data['rxnorm_code'])
+            ? 'Drug "' . $drug->name . '" added — not coded to RxNorm.'
+            : 'Drug "' . $drug->name . '" added, mapped to RxNorm ' . $data['rxnorm_code'] . '.');
+    }
+
+    // POST /admin/drugs/{drug}/mapping — code a drug that was saved uncoded
+    public function storeMapping(Request $request, DrugName $drug)
+    {
+        $data = $request->validate([
+            'rxnorm_code'    => 'required|string|max:64',
+            'rxnorm_display' => 'nullable|string|max:255',
+        ]);
+
+        $drug->addMapping('rxnorm', $data['rxnorm_code'], $data['rxnorm_display'] ?? null);
+
+        if ($request->expectsJson()) {
+            return response()->json(['code' => $data['rxnorm_code'], 'display' => $data['rxnorm_display'] ?? null]);
+        }
+
+        return back()->with('success', '"' . $drug->name . '" mapped to RxNorm ' . $data['rxnorm_code'] . '.');
+    }
+
+    // DELETE /admin/drugs/{drug}/mapping
+    public function destroyMapping(Request $request, DrugName $drug)
+    {
+        $drug->mappings()->where('system', 'rxnorm')->delete();
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true]);
+        }
+
+        return back()->with('success', 'RxNorm mapping removed from "' . $drug->name . '".');
     }
 
     // DELETE /admin/drugs/{drug}
@@ -75,6 +118,17 @@ class DrugManagementController extends Controller
         $drugDefault->delete();
 
         return back()->with('success', 'Default removed.');
+    }
+
+    // GET /admin/drugs/rxnorm-search?q= — RxNorm concept picker
+    public function rxnormSearch(Request $request, RxNormLookup $rxnorm)
+    {
+        $request->validate(['q' => 'nullable|string|max:100']);
+
+        return response()->json([
+            'synced'  => $rxnorm->isSynced(),
+            'results' => $rxnorm->search((string) $request->query('q', '')),
+        ]);
     }
 
     // GET /drugs/search?q=  — JSON autocomplete for clinical forms

@@ -24,7 +24,12 @@
       "Read(//d/xampp/mysql/bin/**)",
       "Bash(where mysqldump *)",
       "Bash(2>&1)",
-      "Bash(/c/xampp/mysql/bin/mysqldump -u root --no-tablespaces phims)"
+      "Bash(/c/xampp/mysql/bin/mysqldump -u root --no-tablespaces phims)",
+      "Bash(python -c \"import sys,json;d=json.load\\(sys.stdin\\);[print\\(' TTY',g.get\\('tty'\\),'->',[\\(c['rxcui'],c['name']\\) for c in g.get\\('conceptProperties',[]\\)][:2]\\) for g in d['drugGroup']['conceptGroup']]\")",
+      "Bash(curl -s -m 60 https://rxnav.nlm.nih.gov/REST/allconcepts.json?tty=IN -o C:/Users/HP/AppData/Local/Temp/claude/H--xampp-htdocs-OpenHIMS2/939c53a8-bd67-4700-b09c-ebcb89bb3e9e/scratchpad/in.json -w 'IN bytes: %{size_download}\\\\n')",
+      "Bash(python -c ' *)",
+      "Bash(curl -s -m 10 \"https://rxnav.nlm.nih.gov/REST/approximateTerm.json?term=metfor&maxEntries=8&option=1\")",
+      "Bash(curl -s -m 10 \"https://rxnav.nlm.nih.gov/REST/drugs.json?name=amoxicillin\")"
     ]
   }
 }

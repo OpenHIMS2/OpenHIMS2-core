@@ -7,6 +7,23 @@ define('LARAVEL_START', microtime(true));
 
 /*
 |--------------------------------------------------------------------------
+| Serve From The Project Root
+|--------------------------------------------------------------------------
+|
+| The root .htaccess rewrites requests into public/, so Apache reports a
+| script path containing "/public" while the URL does not. Strip it so the
+| framework resolves the base path and route from the URL the browser used.
+|
+*/
+
+foreach (['SCRIPT_NAME', 'PHP_SELF'] as $key) {
+    if (isset($_SERVER[$key])) {
+        $_SERVER[$key] = str_replace('/public/index.php', '/index.php', $_SERVER[$key]);
+    }
+}
+
+/*
+|--------------------------------------------------------------------------
 | Check If The Application Is Under Maintenance
 |--------------------------------------------------------------------------
 |

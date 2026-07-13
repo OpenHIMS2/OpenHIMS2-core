@@ -22,13 +22,13 @@
             </div>
         @endif
         @if(session('success'))
-            <div class="alert alert-success alert-dismissible fade show">
+            <div class="alert alert-success alert-dismissible fade show js-auto-dismiss">
                 <i class="bi bi-check-circle-fill me-2"></i>{{ session('success') }}
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
         @endif
         @if(session('info'))
-            <div class="alert alert-info alert-dismissible fade show">
+            <div class="alert alert-info alert-dismissible fade show js-auto-dismiss">
                 <i class="bi bi-info-circle-fill me-2"></i>{{ session('info') }}
                 <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
             </div>
@@ -37,6 +37,16 @@
     </main>
 
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+
+    {{-- Success/info flashes fade out on their own; errors stay until dismissed. --}}
+    <script>
+        document.querySelectorAll('.js-auto-dismiss').forEach(function (alert) {
+            setTimeout(function () {
+                bootstrap.Alert.getOrCreateInstance(alert).close();
+            }, 4000);
+        });
+    </script>
+
     @include('layouts._confirm_modal')
     @stack('scripts')
 </body>

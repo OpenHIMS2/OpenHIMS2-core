@@ -11,12 +11,14 @@ use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Admin\SystemController;
 use App\Http\Controllers\Admin\TerminologyController;
 use App\Http\Controllers\Admin\DrugManagementController;
+use App\Http\Controllers\Admin\InteroperabilityController;
 use App\Http\Controllers\Clinical\DashboardController as ClinicalDashboardController;
 use App\Http\Controllers\Clinical\PatientController;
 use App\Http\Controllers\Clinical\DoctorController;
 use App\Http\Controllers\Clinical\NurseController;
 use App\Http\Controllers\Clinical\PharmacistController;
 use App\Http\Controllers\Clinical\GpDoctorController;
+use App\Http\Controllers\Clinical\OrthoController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Route;
@@ -66,19 +68,31 @@ Route::prefix('admin')->middleware('admin')->name('admin.')->group(function () {
          ->name('users.views-for-units');
     Route::resource('users', UserManagementController::class)->except(['show']);
 
-    // Terminology management
+    // Terminology management — specific routes BEFORE wildcard {terminologyTerm}
     Route::get('terminology',                                        [TerminologyController::class, 'index'])          ->name('terminology.index');
     Route::post('terminology',                                       [TerminologyController::class, 'store'])          ->name('terminology.store');
-    Route::delete('terminology/{terminologyTerm}',                   [TerminologyController::class, 'destroy'])        ->name('terminology.destroy');
+    Route::get('terminology/code-search',                            [TerminologyController::class, 'codeSearch'])     ->name('terminology.code-search');
     Route::post('terminology/categories',                            [TerminologyController::class, 'storeCategory'])  ->name('terminology.categories.store');
     Route::delete('terminology/categories/{terminologyCategory}',    [TerminologyController::class, 'destroyCategory'])->name('terminology.categories.destroy');
+    Route::post('terminology/{terminologyTerm}/mapping',             [TerminologyController::class, 'storeMapping'])   ->name('terminology.mapping.store');
+    Route::delete('terminology/{terminologyTerm}/mapping',           [TerminologyController::class, 'destroyMapping']) ->name('terminology.mapping.destroy');
+    Route::delete('terminology/{terminologyTerm}',                   [TerminologyController::class, 'destroy'])        ->name('terminology.destroy');
 
     // Drugs management — specific routes BEFORE wildcard {drug} / {drugDefault}
     Route::post('drugs/defaults',                      [DrugManagementController::class, 'storeDefault'])   ->name('drugs.defaults.store');
     Route::delete('drugs/defaults/{drugDefault}',      [DrugManagementController::class, 'destroyDefault']) ->name('drugs.defaults.destroy');
+    Route::get('drugs/rxnorm-search',                  [DrugManagementController::class, 'rxnormSearch'])   ->name('drugs.rxnorm-search');
     Route::get('drugs',                                [DrugManagementController::class, 'index'])          ->name('drugs.index');
     Route::post('drugs',                               [DrugManagementController::class, 'storeDrug'])      ->name('drugs.store');
+    Route::post('drugs/{drug}/mapping',                [DrugManagementController::class, 'storeMapping'])   ->name('drugs.mapping.store');
+    Route::delete('drugs/{drug}/mapping',              [DrugManagementController::class, 'destroyMapping']) ->name('drugs.mapping.destroy');
     Route::delete('drugs/{drug}',                      [DrugManagementController::class, 'destroyDrug'])    ->name('drugs.destroy');
+
+    // Interoperability — FHIR API keys and integration documentation
+    Route::get('interoperability',                        [InteroperabilityController::class, 'index'])     ->name('interoperability.index');
+    Route::post('interoperability/keys',                  [InteroperabilityController::class, 'storeKey'])  ->name('interoperability.keys.store');
+    Route::post('interoperability/keys/{apiKey}/revoke',  [InteroperabilityController::class, 'revokeKey']) ->name('interoperability.keys.revoke');
+    Route::delete('interoperability/keys/{apiKey}',       [InteroperabilityController::class, 'destroyKey'])->name('interoperability.keys.destroy');
 
     // System management
     Route::get('system', [SystemController::class, 'index'])->name('system.index');
@@ -169,6 +183,17 @@ Route::prefix('clinical')->middleware('clinical')->name('clinical.')->group(func
     Route::patch('/{unitView}/pharmacist/stock/{stock}/restock', [PharmacistController::class, 'stockRestock'])  ->name('pharmacist.stock.restock');
     Route::delete('/{unitView}/pharmacist/stock/{stock}',         [PharmacistController::class, 'stockDestroy'])   ->name('pharmacist.stock.destroy');
     Route::get('/{unitView}/pharmacist/log',                      [PharmacistController::class, 'stockLog'])        ->name('pharmacist.log');
+
+    // Ortho routes — all before /{unitView} catch-all
+    Route::get('/{unitView}/ortho/cases',                            [OrthoController::class, 'caseList'])       ->name('ortho.cases');
+    Route::get('/{unitView}/ortho/patient-search',                   [OrthoController::class, 'patientSearch'])  ->name('ortho.patient-search');
+    Route::get('/{unitView}/ortho/reg-no',                           [OrthoController::class, 'regNo'])          ->name('ortho.reg-no');
+    Route::post('/{unitView}/ortho/cases',                           [OrthoController::class, 'store'])          ->name('ortho.store');
+    Route::get('/{unitView}/ortho/case/{surgeryCase}',               [OrthoController::class, 'show'])           ->name('ortho.case');
+    Route::get('/{unitView}/ortho/case/{surgeryCase}/edit',          [OrthoController::class, 'edit'])           ->name('ortho.edit');
+    Route::patch('/{unitView}/ortho/case/{surgeryCase}',             [OrthoController::class, 'update'])         ->name('ortho.update');
+    Route::post('/{unitView}/ortho/case/{surgeryCase}/surgery',      [OrthoController::class, 'surgeryStatus'])  ->name('ortho.surgery');
+    Route::post('/{unitView}/ortho/case/{surgeryCase}/referrals',    [OrthoController::class, 'updateReferrals'])->name('ortho.referrals');
 
     // GP Doctor / MO observer routes
     Route::get('/{unitView}/gp-doctor/summary',    [GpDoctorController::class, 'summary'])    ->name('gp-doctor.summary');

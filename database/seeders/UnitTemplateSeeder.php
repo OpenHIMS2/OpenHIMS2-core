@@ -14,6 +14,7 @@ class UnitTemplateSeeder extends Seeder
             ['name' => 'Dental Clinic',           'code' => 'DC'],
             ['name' => 'General Inward',          'code' => 'GI'],
             ['name' => 'General Pharmacy',        'code' => 'GP'],
+            ['name' => 'Orthopedic Clinic - surgery register', 'code' => 'ORTHO'],
             ['name' => 'Office',                  'code' => 'OFFICE'],
         ];
 
