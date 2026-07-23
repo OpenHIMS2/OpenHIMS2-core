@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project
 
 OpenHIMS2 — Health Information Management System. Laravel 10.10, MySQL (`phims` DB), XAMPP.
-Admin login: `admin@phims.lk` / `password`
+Admin login: `admin` / `password`
 
 ## Setup Commands
 
