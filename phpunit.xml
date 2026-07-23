@@ -19,10 +19,16 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- APP_URL carries the /OpenHIMS2 base path in .env, which is right for
+             Apache but would make route() build request URIs that match no route. -->
+        <env name="APP_URL" value="http://localhost"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
-        <!-- <env name="DB_CONNECTION" value="sqlite"/> -->
-        <!-- <env name="DB_DATABASE" value=":memory:"/> -->
+        <!-- Tests run against their own database. Without this they run against
+             the development database and RefreshDatabase drops it. SQLite is not
+             an option here: a migration uses a raw MySQL "MODIFY COLUMN ... ENUM".
+             Create it once with: CREATE DATABASE phims_test; -->
+        <env name="DB_DATABASE" value="phims_test"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>

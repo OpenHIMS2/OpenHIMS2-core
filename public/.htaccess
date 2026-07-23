@@ -5,6 +5,12 @@
 
     RewriteEngine On
 
+    # Redirect Legacy /public/... URLs To The Project Root...
+    # THE_REQUEST holds the original request line, so the root .htaccess's
+    # internal rewrite into public/ does not match here and cannot loop.
+    RewriteCond %{THE_REQUEST} \s(/[^\s]*?)/public/([^\s?]*) [NC]
+    RewriteRule ^ %1/%2 [R=301,L,QSA]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

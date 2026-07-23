@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Http\Controllers\Concerns\ManagesUserProfile;
 use App\Http\Controllers\Controller;
 use App\Models\Institution;
 use App\Models\Unit;
@@ -11,6 +12,8 @@ use Illuminate\Http\Request;
 
 class UserManagementController extends Controller
 {
+    use ManagesUserProfile;
+
     public function index()
     {
         $users = User::with('institution')->orderBy('name')->get();
@@ -27,21 +30,23 @@ class UserManagementController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
+        $request->validate(array_merge([
             'name'           => 'required|string|max:255',
             'email'          => 'required|email|unique:users,email',
             'password'       => 'required|min:8|confirmed',
-            'role'           => 'required|in:admin,user',
+            'role'           => 'required|in:admin,unit_admin,user',
             'institution_id' => 'nullable|exists:institutions,id',
-        ]);
+        ], $this->profileFieldRules()));
 
-        $user = User::create([
+        $user = User::create(array_merge([
             'name'           => $request->name,
             'email'          => $request->email,
             'password'       => $request->password,
             'role'           => $request->role,
             'institution_id' => $request->institution_id ?: null,
-        ]);
+        ], $this->profileFieldValues($request)));
+
+        $this->storeProfileImage($request, $user);
 
         $user->units()->sync($request->input('unit_ids', []));
         $user->views()->sync($request->input('view_ids', []));
@@ -68,19 +73,19 @@ class UserManagementController extends Controller
 
     public function update(Request $request, User $user)
     {
-        $request->validate([
+        $request->validate(array_merge([
             'name'           => 'required|string|max:255',
             'email'          => "required|email|unique:users,email,{$user->id}",
-            'role'           => 'required|in:admin,user',
+            'role'           => 'required|in:admin,unit_admin,user',
             'institution_id' => 'nullable|exists:institutions,id',
-        ]);
+        ], $this->profileFieldRules()));
 
-        $data = [
+        $data = array_merge([
             'name'           => $request->name,
             'email'          => $request->email,
             'role'           => $request->role,
             'institution_id' => $request->institution_id ?: null,
-        ];
+        ], $this->profileFieldValues($request));
 
         if ($request->filled('password')) {
             $request->validate(['password' => 'min:8|confirmed']);
@@ -88,6 +93,7 @@ class UserManagementController extends Controller
         }
 
         $user->update($data);
+        $this->storeProfileImage($request, $user);
         $user->units()->sync($request->input('unit_ids', []));
         $user->views()->sync($request->input('view_ids', []));
 

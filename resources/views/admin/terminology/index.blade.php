@@ -300,6 +300,23 @@
                                maxlength="255" value="{{ old('description') }}">
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">
+                            Code System <span class="text-muted fw-normal small">(optional)</span>
+                        </label>
+                        <select name="code_system" class="form-select form-select-sm">
+                            <option value="">Free text — no coding</option>
+                            @foreach($systems as $key => $sys)
+                                <option value="{{ $key }}" @selected(old('code_system') === $key)>{{ $sys['label'] }}</option>
+                            @endforeach
+                        </select>
+                        <div class="form-text">
+                            Bind the box to a standard, and terms added to it are searched against that
+                            system and stored with its code. Leave free text for wording that has no
+                            published code system — durations, instructions, examination findings.
+                        </div>
+                    </div>
+
                     <div class="alert border-0 py-2 small" style="background:#f0fdf4;border:1px solid #bbf7d0!important">
                         <i class="bi bi-lightbulb-fill me-2 text-success"></i>
                         After creating, use the slug in your clinical blade file:<br>
@@ -318,10 +335,55 @@
     </div>
 </div>
 
+{{-- ── Map an existing term to a code ────────────────────────────────────── --}}
+<div class="modal fade" id="mapTermModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content border-0 shadow" id="map-term-form">
+            @csrf
+            <div class="modal-header py-2">
+                <h6 class="modal-title fw-bold">
+                    <i class="bi bi-link-45deg me-1 text-primary"></i>Map term to
+                    <span id="map-term-system">code</span>
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <span class="text-muted" style="font-size:.75rem">Local term</span>
+                    <div class="fw-semibold" id="map-term-text"></div>
+                </div>
+                <label class="form-label form-label-sm mb-1" style="font-size:.78rem">Search</label>
+                <div class="cp-wrap">
+                    <input type="text" id="map-term-search" class="form-control form-control-sm"
+                           placeholder="Type to search…" autocomplete="off">
+                    <input type="hidden" id="map-term-code">
+                    <input type="hidden" id="map-term-display">
+                </div>
+                <div class="form-text" style="font-size:.7rem">
+                    The local wording is not changed — only the code bound to it.
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-danger me-auto" id="map-term-unmap">
+                    <i class="bi bi-x-circle me-1"></i>Remove mapping
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-primary" id="map-term-save" disabled>Save mapping</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 @endsection
+
+@include('admin._concept_picker')
 
 @push('scripts')
 <script>
+// ── Escaping helpers (shared by the row builders below) ───────────────────
+function escapeHtml(s)  { const d = document.createElement('div'); d.textContent = s ?? ''; return d.innerHTML; }
+function escapeAttr(s)  { return String(s ?? '').replace(/"/g, '&quot;'); }
+
 // ── Slug auto-generation ──────────────────────────────────────────────────
 const catName    = document.getElementById('catName');
 const catSlug    = document.getElementById('catSlug');
@@ -379,6 +441,94 @@ function copyGuide(blockId, btn) {
     });
 }
 
+// ── Map an existing term to a code ────────────────────────────────────────
+// Declared here so initCard() can bind buttons on rows it creates.
+let bindMapButtons = () => {};
+
+document.addEventListener('DOMContentLoaded', function () {
+    const TERMS_BASE_URL = @json(url('admin/terminology'));  // the app is served under a base path
+    const CSRF           = document.querySelector('input[name="_token"]')?.value;
+
+    const modalEl   = document.getElementById('mapTermModal');
+    const modal     = modalEl ? new bootstrap.Modal(modalEl) : null;
+    const search    = document.getElementById('map-term-search');
+    const codeEl    = document.getElementById('map-term-code');
+    const displayEl = document.getElementById('map-term-display');
+    const saveBtn   = document.getElementById('map-term-save');
+    const unmapBtn  = document.getElementById('map-term-unmap');
+
+    let termId = null;
+
+    // One picker, re-pointed at whichever box's code system the term belongs to.
+    const picker = search ? new ConceptPicker(search, {
+        url:          '',
+        codeInput:    codeEl,
+        displayInput: displayEl,
+        onChange:     (code) => { saveBtn.disabled = !code; },
+    }) : null;
+
+    function paintCodeCell(id, code, display) {
+        const cell = document.querySelector(`.term-row[data-term-id="${id}"] .term-code-cell`);
+        if (!cell) return;
+
+        const badge = document.createElement('span');
+        badge.className = code ? 'code-badge' : 'code-badge uncoded';
+        badge.textContent = code || 'uncoded';
+        if (display) badge.title = display;
+        cell.replaceChildren(badge);
+    }
+
+    bindMapButtons = function (scope) {
+        (scope || document).querySelectorAll('.btn-map-term').forEach(btn => {
+            if (btn.dataset.bound === 'true') return;
+            btn.dataset.bound = 'true';
+
+            btn.addEventListener('click', function () {
+                termId = this.dataset.termId;
+                document.getElementById('map-term-text').textContent = this.dataset.termText;
+                document.getElementById('map-term-system').textContent = this.dataset.systemLabel || 'code';
+
+                picker.url = this.dataset.codeSearchUrl;
+                picker.reset();
+                search.value = this.dataset.termText;   // seed with the local wording
+                saveBtn.disabled = true;
+                modal.show();
+                picker.search();                        // show candidates straight away
+            });
+        });
+    };
+
+    bindMapButtons(document);
+
+    document.getElementById('map-term-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!codeEl.value) return;
+
+        const res = await fetch(`${TERMS_BASE_URL}/${termId}/mapping`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            body:    JSON.stringify({ code: codeEl.value, display: displayEl.value }),
+        });
+
+        if (!res.ok) return alert('Could not save the mapping.');
+
+        paintCodeCell(termId, codeEl.value, displayEl.value);
+        modal.hide();
+    });
+
+    unmapBtn?.addEventListener('click', async () => {
+        const res = await fetch(`${TERMS_BASE_URL}/${termId}/mapping`, {
+            method:  'DELETE',
+            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+        });
+
+        if (!res.ok) return alert('Could not remove the mapping.');
+
+        paintCodeCell(termId, null, null);
+        modal.hide();
+    });
+});
+
 // ── Per-card term logic ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', function () {
     const PER_PAGE = 8;
@@ -395,7 +545,19 @@ document.addEventListener('DOMContentLoaded', function () {
         const filterEmpty = card.querySelector('.filter-empty-msg');
         const dupWarning  = card.querySelector('.duplicate-warning');
         const dupMsg      = card.querySelector('.dup-msg');
+        const codeInput   = card.querySelector('.term-code');
+        const displayInput= card.querySelector('.term-display');
         const csrfToken   = form.querySelector('input[name="_token"]').value;
+
+        // Boxes bound to a code system get a type-ahead against that system.
+        // Free-text boxes (durations, instructions, findings) keep a plain input.
+        const picker = form.dataset.codeSystem
+            ? new ConceptPicker(input, {
+                  url:          form.dataset.codeSearchUrl,
+                  codeInput:    codeInput,
+                  displayInput: displayInput,
+              })
+            : null;
 
         let allRows = Array.from(termList.querySelectorAll('.term-row'));
         let filtered = allRows.slice();
@@ -491,6 +653,8 @@ document.addEventListener('DOMContentLoaded', function () {
             body.append('_token', csrfToken);
             body.append('category', form.dataset.category);
             body.append('term', termValue);
+            if (codeInput?.value)    body.append('code', codeInput.value);
+            if (displayInput?.value) body.append('display', displayInput.value);
 
             fetch(form.dataset.url, {
                 method: 'POST',
@@ -503,8 +667,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     const deleteUrl = form.dataset.deleteUrlBase + '/' + data.id;
                     const row = document.createElement('div');
                     row.className = 'term-row';
+                    row.dataset.termId = data.id;
                     row.innerHTML =
                         '<span class="term-text">' + data.term.replace(/</g, '&lt;') + '</span>' +
+                        (form.dataset.codeSystem ? codeCellHtml(data) + mapButtonHtml(data) : '') +
                         '<form action="' + deleteUrl + '" method="POST" class="ms-2 flex-shrink-0">' +
                             '<input type="hidden" name="_token" value="' + csrfToken + '">' +
                             '<input type="hidden" name="_method" value="DELETE">' +
@@ -527,7 +693,10 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                     if (!inserted) termList.insertBefore(row, filterEmpty);
 
+                    bindMapButtons(row);
+
                     input.value = '';
+                    picker?.clearCode();
                     dupWarning.style.display = 'none';
                     refreshFiltered();
                     currentPage = totalPages();
@@ -537,6 +706,26 @@ document.addEventListener('DOMContentLoaded', function () {
             })
             .catch(() => { submitBtn.disabled = false; });
         });
+
+        // ── Code badge + map button markup for a freshly added row ───────────
+        function codeCellHtml(data) {
+            const cell = data.code
+                ? '<span class="code-badge" title="' + escapeAttr(data.display || '') + '">' + escapeHtml(data.code) + '</span>'
+                : '<span class="code-badge uncoded">uncoded</span>';
+
+            return '<span class="mx-2 flex-shrink-0 term-code-cell">' + cell + '</span>';
+        }
+
+        function mapButtonHtml(data) {
+            return '<button type="button" class="btn btn-outline-primary btn-sm py-0 px-1 flex-shrink-0 me-1 btn-map-term"' +
+                   ' title="Map to code"' +
+                   ' data-term-id="' + data.id + '"' +
+                   ' data-term-text="' + escapeAttr(data.term) + '"' +
+                   ' data-category="' + escapeAttr(form.dataset.category) + '"' +
+                   ' data-system-label="' + escapeAttr(form.dataset.systemLabel) + '"' +
+                   ' data-code-search-url="' + escapeAttr(form.dataset.codeSearchUrl) + '">' +
+                   '<i class="bi bi-link-45deg" style="font-size:.75rem"></i></button>';
+        }
 
         if (allRows.length > 0) render();
     }

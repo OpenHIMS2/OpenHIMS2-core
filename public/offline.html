@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Offline — Ortho Register</title>
+    <style>
+        :root { --c: #4f46e5; --c-light: #eef2ff; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: var(--c-light); color: #1e293b; padding: 1.5rem; text-align: center;
+        }
+        .box { max-width: 22rem; }
+        .glyph {
+            width: 4.5rem; height: 4.5rem; border-radius: 1.25rem; margin: 0 auto 1.25rem;
+            background: var(--c); color: #fff; display: flex; align-items: center; justify-content: center;
+            font-size: 2rem; box-shadow: 0 10px 30px rgba(79,70,229,.35);
+        }
+        h1 { font-size: 1.15rem; margin: 0 0 .5rem; }
+        p { font-size: .9rem; color: #64748b; margin: 0 0 1.5rem; line-height: 1.5; }
+        button {
+            border: 0; background: var(--c); color: #fff; font-weight: 600; font-size: .95rem;
+            padding: .7rem 1.5rem; border-radius: .75rem; cursor: pointer;
+        }
+        button:active { transform: translateY(1px); }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <div class="glyph">&#9888;</div>
+        <h1>You&rsquo;re offline</h1>
+        <p>This page hasn&rsquo;t been saved for offline use yet. Reconnect to load the surgery register, then it&rsquo;ll be available here again.</p>
+        <button onclick="location.reload()">Try again</button>
+    </div>
+</body>
+</html>

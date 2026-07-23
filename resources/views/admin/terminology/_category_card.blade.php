@@ -5,7 +5,10 @@
         <form class="term-add-form"
               data-category="{{ $cat->slug }}"
               data-url="{{ route('admin.terminology.store') }}"
-              data-delete-url-base="{{ url('admin/terminology') }}">
+              data-delete-url-base="{{ url('admin/terminology') }}"
+              data-code-system="{{ $cat->code_system }}"
+              data-system-label="{{ $cat->codeSystemLabel() }}"
+              data-code-search-url="{{ route('admin.terminology.code-search', ['category' => $cat->slug]) }}">
             @csrf
             <div class="d-flex align-items-center gap-2 flex-wrap">
 
@@ -19,20 +22,32 @@
                     <span class="slug-badge ms-1"
                           onclick="copySlug(this)"
                           title="Click to copy slug — use as data-category in HTML">{{ $cat->slug }}</span>
+                    @if($cat->isCoded())
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle"
+                              style="font-size:.6rem"
+                              title="Terms in this box are coded to {{ $cat->codeSystemLabel() }}">
+                            <i class="bi bi-upc-scan me-1"></i>{{ $cat->codeSystemLabel() }}
+                        </span>
+                    @else
+                        <span class="badge bg-light text-muted border" style="font-size:.6rem"
+                              title="No published code system fits this box — terms are free text">free text</span>
+                    @endif
                     <span class="text-muted" style="font-size:.68rem">({{ $cat->terms_count }})</span>
                 </div>
 
                 {{-- Add term input --}}
-                <div class="ms-auto" style="max-width:260px;min-width:160px">
+                <div class="ms-auto cp-wrap" style="max-width:260px;min-width:160px">
                     <div class="input-group input-group-sm">
                         <input type="text" name="term"
                                class="form-control term-input"
-                               placeholder="Add new term…"
+                               placeholder="{{ $cat->isCoded() ? 'Search ' . $cat->codeSystemLabel() . '…' : 'Add new term…' }}"
                                autocomplete="off" required>
                         <button type="submit" class="btn btn-primary btn-sm px-2 term-submit">
                             <i class="bi bi-plus-lg"></i>
                         </button>
                     </div>
+                    <input type="hidden" name="code"    class="term-code">
+                    <input type="hidden" name="display" class="term-display">
                     <div class="duplicate-warning">
                         <i class="bi bi-exclamation-circle-fill me-1"></i><span class="dup-msg"></span>
                     </div>
@@ -70,9 +85,31 @@
     {{-- Term list --}}
     <div class="term-list">
         @forelse($terms->get($cat->slug, collect()) as $term)
-        <div class="term-row">
+        @php $coding = $term->mappings->first(); @endphp
+        <div class="term-row" data-term-id="{{ $term->id }}">
             <span class="term-text">{{ $term->term }}</span>
-            <form action="{{ route('admin.terminology.destroy', $term) }}" method="POST" class="ms-2 flex-shrink-0">
+
+            @if($cat->isCoded())
+            <span class="mx-2 flex-shrink-0 term-code-cell">
+                @if($coding)
+                    <span class="code-badge" title="{{ $coding->display }}">{{ $coding->code }}</span>
+                @else
+                    <span class="code-badge uncoded">uncoded</span>
+                @endif
+            </span>
+            <button type="button"
+                    class="btn btn-outline-primary btn-sm py-0 px-1 flex-shrink-0 me-1 btn-map-term"
+                    title="{{ $coding ? 'Change mapping' : 'Map to ' . $cat->codeSystemLabel() }}"
+                    data-term-id="{{ $term->id }}"
+                    data-term-text="{{ $term->term }}"
+                    data-category="{{ $cat->slug }}"
+                    data-system-label="{{ $cat->codeSystemLabel() }}"
+                    data-code-search-url="{{ route('admin.terminology.code-search', ['category' => $cat->slug]) }}">
+                <i class="bi bi-link-45deg" style="font-size:.75rem"></i>
+            </button>
+            @endif
+
+            <form action="{{ route('admin.terminology.destroy', $term) }}" method="POST" class="flex-shrink-0">
                 @csrf @method('DELETE')
                 <button type="button"
                         class="btn btn-outline-danger btn-sm py-0 px-1"

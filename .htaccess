@@ -1,0 +1,6 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Serve the app from public/ so it is reachable at the project root
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

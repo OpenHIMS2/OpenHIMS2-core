@@ -31,6 +31,10 @@ class ViewTemplateSeeder extends Seeder
                 ['name' => 'GP - Pharmacist View',  'code' => 'gp-pharmacist',  'blade_path' => 'clinical.gp.pharmacist'],
                 ['name' => 'GP - Clerk View',       'code' => 'gp-clerk',       'blade_path' => 'clinical.gp.clerk'],
             ],
+            'ORTHO' => [
+                ['name' => 'Ortho - Doctor View',   'code' => 'ortho-doctor',   'blade_path' => 'clinical.ortho.doctor'],
+                ['name' => 'Ortho - Nurse View',    'code' => 'ortho-nurse',    'blade_path' => 'clinical.ortho.nurse'],
+            ],
             'OFFICE' => [
                 ['name' => 'Office - Doctor View',  'code' => 'office-doctor',  'blade_path' => 'clinical.office.doctor'],
                 ['name' => 'Office - Nurse View',   'code' => 'office-nurse',   'blade_path' => 'clinical.office.nurse'],

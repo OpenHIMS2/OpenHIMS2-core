@@ -73,7 +73,8 @@
         ['route' => 'admin.units.index',          'icon' => 'bi-building',             'color' => 'success', 'label' => 'Units Management',      'desc' => 'Assign units to institutions'],
         ['route' => 'admin.views.index',          'icon' => 'bi-layers-fill',          'color' => 'warning', 'label' => 'Views Management',      'desc' => 'Assign views to units'],
         ['route' => 'admin.users.index',          'icon' => 'bi-people-fill',          'color' => 'info',    'label' => 'User Management',       'desc' => 'Create and assign clinical users'],
-        ['route' => 'admin.system.index',         'icon' => 'bi-gear-fill',            'color' => 'dark',    'label' => 'System Management',     'desc' => 'Application configuration'],
+        ['route' => 'admin.files.index',          'icon' => 'bi-folder-fill',          'color' => 'dark',    'label' => 'File manager',          'desc' => 'Browse and edit project files'],
+        ['route' => 'admin.database.index',       'icon' => 'bi-database-fill-gear',   'color' => 'danger',  'label' => 'Database',              'desc' => 'Browse tables and run SQL'],
     ] as $item)
     <div class="col-sm-6 col-lg-4 col-xl-3">
         <a href="{{ route($item['route']) }}" class="card border-0 shadow-sm text-decoration-none h-100 card-hover">

@@ -17,6 +17,7 @@
                 <p class="mt-3 mb-0">No users yet.</p>
             </div>
         @else
+            <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
                 <thead class="table-light">
                     <tr>
@@ -30,13 +31,25 @@
                 <tbody>
                     @foreach($users as $user)
                     <tr>
-                        <td class="ps-4 fw-medium">
-                            <i class="bi bi-person-circle text-muted me-1"></i>{{ $user->name }}
+                        <td class="ps-4">
+                            <div class="d-flex align-items-center gap-2">
+                                @if($user->profileImageUrl())
+                                    <img src="{{ $user->profileImageUrl() }}" alt="{{ $user->name }}"
+                                         class="rounded-circle border flex-shrink-0"
+                                         style="width:36px;height:36px;object-fit:cover;">
+                                @else
+                                    <span class="rounded-circle bg-light border d-inline-flex align-items-center justify-content-center text-muted flex-shrink-0"
+                                          style="width:36px;height:36px;"><i class="bi bi-person"></i></span>
+                                @endif
+                                <span class="fw-medium">{{ $user->name }}</span>
+                            </div>
                         </td>
                         <td class="text-muted small">{{ $user->email }}</td>
                         <td>
                             @if($user->isAdmin())
                                 <span class="badge bg-danger">Admin</span>
+                            @elseif($user->isUnitAdmin())
+                                <span class="badge bg-warning text-dark">Unit Admin</span>
                             @else
                                 <span class="badge bg-success">Clinical</span>
                             @endif
@@ -60,6 +73,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </div>
 </div>

@@ -1,0 +1,1 @@
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"required","diagnostics":"Condition search requires a \"patient\" parameter \u2014 conditions are derived from visit notes, not stored as standalone records."}]}

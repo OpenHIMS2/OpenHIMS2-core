@@ -5,24 +5,73 @@ namespace App\Http\Controllers;
 use App\Models\ClinicVisit;
 use App\Models\Institution;
 use App\Models\Patient;
+use App\Models\SurgeryCase;
 use App\Models\Unit;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 class ReportController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $institution = Auth::user()->institution;
-        $units = $institution
-            ? Unit::where('institution_id', $institution->id)->orderBy('name')->get()
-            : Unit::orderBy('name')->get();
+        $user  = Auth::user();
+        $units = $this->availableUnits($user);
+
+        $unit = $this->findUnit($units, $request->input('unit_id'));
+
+        // Only one unit to pick from — asking would be pointless.
+        if (!$unit && $units->count() === 1) {
+            $unit = $units->first();
+        }
 
         return view('reports.index', [
             'pageTitle'   => 'Reports',
-            'institution' => $institution,
+            'institution' => $user->institution,
             'units'       => $units,
+            'unit'        => $unit,
         ]);
+    }
+
+    /**
+     * The units a user may report on: the ones assigned to them. An admin holds no
+     * unit assignments, so they fall back to every unit in their institution.
+     */
+    private function availableUnits(User $user): Collection
+    {
+        $units = $user->units()->with('institution', 'unitTemplate')->orderBy('name')->get();
+
+        if ($units->isEmpty() && $user->isAdmin() && $user->institution_id) {
+            $units = Unit::with('institution', 'unitTemplate')
+                ->where('institution_id', $user->institution_id)
+                ->orderBy('name')
+                ->get();
+        }
+
+        return $units;
+    }
+
+    private function findUnit(Collection $units, $unitId): ?Unit
+    {
+        return $unitId ? $units->firstWhere('id', (int) $unitId) : null;
+    }
+
+    /**
+     * Resolve the unit a report was requested for, refusing units the user is not
+     * assigned to — the unit id arrives from the browser and cannot be trusted.
+     */
+    private function requireUnit(Request $request): Unit
+    {
+        $unit = $this->findUnit(
+            $this->availableUnits(Auth::user()),
+            $request->input('unit_id')
+        );
+
+        abort_if(!$unit, 403, 'You are not assigned to this unit.');
+
+        return $unit;
     }
 
     // ── AJAX: search patients ───────────────────────────────────────────────
@@ -93,7 +142,9 @@ class ReportController extends Controller
     // ── Print: Clinic Confirmation Letter ───────────────────────────────────
     public function clinicConfirmationLetter(Request $request)
     {
-        $institution = Auth::user()->institution;
+        $doctor      = Auth::user();
+        $unit        = $this->requireUnit($request);
+        $institution = $unit->institution ?? $doctor->institution;
 
         // Collect conditions from POST (dynamic list)
         $conditions = [];
@@ -120,6 +171,8 @@ class ReportController extends Controller
 
         return view('reports.prints.clinic-confirmation-letter', [
             'institution' => $institution,
+            'unit'        => $unit,
+            'doctor'      => $doctor,
             'patientData' => $patientData,
             'conditions'  => $conditions,
             'printDate'   => now()->format('d F Y'),
@@ -129,29 +182,22 @@ class ReportController extends Controller
     // ── Print: Monthly Clinic Report ────────────────────────────────────────
     public function monthlyClinic(Request $request)
     {
-        $month  = (int) $request->input('month', now()->month);
-        $year   = (int) $request->input('year',  now()->year);
-        $unitId = $request->input('unit_id');
+        $month = (int) $request->input('month', now()->month);
+        $year  = (int) $request->input('year',  now()->year);
 
-        $institution = Auth::user()->institution;
-        $unit = $unitId ? Unit::with('institution')->find($unitId) : null;
-
-        if (!$unit && $institution) {
-            $unit = Unit::where('institution_id', $institution->id)->first();
-        }
+        $unit        = $this->requireUnit($request);
+        $institution = $unit->institution ?? Auth::user()->institution;
 
         $startDate = sprintf('%04d-%02d-01', $year, $month);
         $endDate   = date('Y-m-t', strtotime($startDate));
         $monthName = date('F', strtotime($startDate));
         $daysInMonth = (int) date('t', strtotime($startDate));
 
-        $visits = $unit
-            ? ClinicVisit::with('patient')
-                ->where('unit_id', $unit->id)
-                ->whereBetween('visit_date', [$startDate, $endDate])
-                ->whereNotIn('status', ['cancelled'])
-                ->get()
-            : collect();
+        $visits = ClinicVisit::with('patient')
+            ->where('unit_id', $unit->id)
+            ->whereBetween('visit_date', [$startDate, $endDate])
+            ->whereNotIn('status', ['cancelled'])
+            ->get();
 
         // Daily breakdown
         $dailyData = [];
@@ -181,7 +227,7 @@ class ReportController extends Controller
         $peakDay = collect($dailyData)->sortByDesc('total')->first();
 
         return view('reports.prints.monthly-clinic-report', [
-            'institution'    => $institution ?? $unit?->institution,
+            'institution'    => $institution,
             'unit'           => $unit,
             'month'          => $month,
             'year'           => $year,
@@ -197,6 +243,54 @@ class ReportController extends Controller
             'uniquePatients' => $uniquePatients,
             'peakDay'        => $peakDay,
             'printDate'      => now()->format('d F Y'),
+        ]);
+    }
+
+    // ── Print: Monthly Arthroplasty Register Report (ORTHO units only) ───────
+    public function monthlyOrtho(Request $request)
+    {
+        $month = (int) $request->input('month', now()->month);
+        $year  = (int) $request->input('year',  now()->year);
+
+        $unit = $this->requireUnit($request);
+
+        // This report is meaningless outside a surgery-register unit.
+        abort_unless(optional($unit->unitTemplate)->code === 'ORTHO', 404,
+            'This report is only available for orthopaedic register units.');
+
+        $doctor      = Auth::user();
+        $institution = $unit->institution ?? $doctor->institution;
+
+        $monthStart = Carbon::create($year, $month, 1)->startOfDay();
+        $monthEnd   = (clone $monthStart)->endOfMonth();
+        $monthName  = $monthStart->format('F');
+
+        // The whole register for this unit, as one plain list — ordered by
+        // procedure type then registration sequence, the way a register book
+        // is kept. Cases registered after the reporting month are excluded so
+        // the sheet reflects the register as it stood at month end.
+        $cases = SurgeryCase::with(['patient.allergies'])
+            ->where('unit_id', $unit->id)
+            ->get()
+            ->filter(fn ($c) => !$c->created_at || $c->created_at->lte($monthEnd))
+            ->sortBy([
+                fn ($a, $b) => array_search($a->arthroplasty_type, SurgeryCase::TYPES)
+                    <=> array_search($b->arthroplasty_type, SurgeryCase::TYPES),
+                fn ($a, $b) => $a->reg_seq <=> $b->reg_seq,
+            ])
+            ->values();
+
+        return view('reports.prints.monthly-ortho-report', [
+            'institution' => $institution,
+            'unit'        => $unit,
+            'doctor'      => $doctor,
+            'month'       => $month,
+            'year'        => $year,
+            'monthName'   => $monthName,
+            'monthStart'  => $monthStart,
+            'monthEnd'    => $monthEnd,
+            'cases'       => $cases,
+            'printDate'   => now()->format('d F Y'),
         ]);
     }
 }

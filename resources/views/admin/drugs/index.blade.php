@@ -55,24 +55,34 @@
             <div class="card-header bg-f8 border-bottom py-2">
                 <form action="{{ route('admin.drugs.store') }}" method="POST">
                     @csrf
-                    <div class="d-flex align-items-center gap-3">
-                        <span class="fw-semibold text-secondary" style="font-size:.8rem;white-space:nowrap;">
+                    <div class="d-flex align-items-start gap-3">
+                        <span class="fw-semibold text-secondary pt-1" style="font-size:.8rem;white-space:nowrap;">
                             <i class="bi bi-capsule me-1 text-success"></i>Add New Drug
                         </span>
-                        <div class="flex-grow-1" style="max-width:340px;">
+                        <div class="flex-grow-1 cp-wrap" style="max-width:400px;">
                             <div class="input-group input-group-sm">
                                 <input type="text" name="name" id="drug-name-input"
-                                       class="form-control" placeholder="Drug name…"
+                                       class="form-control" placeholder="Search RxNorm, or type a local name…"
                                        autocomplete="off" required maxlength="200">
                                 <button type="submit" id="drug-name-submit" class="btn btn-success btn-sm px-3">
                                     <i class="bi bi-plus-lg"></i> Save
                                 </button>
                             </div>
+                            <input type="hidden" name="rxnorm_code"    id="drug-rxnorm-code">
+                            <input type="hidden" name="rxnorm_display" id="drug-rxnorm-display">
                             <div class="duplicate-warning" id="drug-dup-warning">
                                 <i class="bi bi-exclamation-circle-fill me-1"></i>
                                 <span id="drug-dup-msg"></span>
                             </div>
                         </div>
+                        <span class="text-muted pt-1" style="font-size:.7rem;white-space:nowrap;">
+                            @if($rxnormSynced)
+                                <i class="bi bi-check-circle-fill text-success me-1"></i>RxNorm {{ number_format($rxnormCount) }} concepts
+                            @else
+                                <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>RxNorm not synced —
+                                run <code>php artisan rxnorm:sync</code>
+                            @endif
+                        </span>
                     </div>
                 </form>
             </div>
@@ -80,9 +90,27 @@
             {{-- Drug list --}}
             <div class="term-list" id="drug-term-list">
                 @forelse($drugs as $drug)
-                <div class="term-row" data-name="{{ strtolower($drug->name) }}">
+                @php $rx = $drug->rxnorm(); @endphp
+                <div class="term-row" data-name="{{ strtolower($drug->name) }}" data-drug-id="{{ $drug->id }}">
                     <span class="term-text">{{ $drug->name }}</span>
-                    <form action="{{ route('admin.drugs.destroy', $drug) }}" method="POST" class="ms-2 flex-shrink-0">
+
+                    <span class="mx-2 flex-shrink-0 drug-code-cell">
+                        @if($rx)
+                            <span class="code-badge" title="{{ $rx->display }}">RxNorm {{ $rx->code }}</span>
+                        @else
+                            <span class="code-badge uncoded">uncoded</span>
+                        @endif
+                    </span>
+
+                    <button type="button"
+                            class="btn btn-outline-primary btn-sm py-0 px-1 flex-shrink-0 me-1 btn-map-drug"
+                            title="{{ $rx ? 'Change RxNorm mapping' : 'Map to RxNorm' }}"
+                            data-drug-id="{{ $drug->id }}"
+                            data-drug-name="{{ $drug->name }}">
+                        <i class="bi bi-link-45deg" style="font-size:.8rem;"></i>
+                    </button>
+
+                    <form action="{{ route('admin.drugs.destroy', $drug) }}" method="POST" class="flex-shrink-0">
                         @csrf @method('DELETE')
                         <button type="button"
                                 class="btn btn-outline-danger btn-sm py-0 px-1"
@@ -255,7 +283,47 @@
 
     </div>
 </div>
+
+{{-- Map an existing drug to RxNorm --}}
+<div class="modal fade" id="mapDrugModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="map-drug-form">
+            @csrf
+            <div class="modal-header py-2">
+                <h6 class="modal-title">
+                    <i class="bi bi-link-45deg me-1 text-primary"></i>Map to RxNorm
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <span class="text-muted" style="font-size:.75rem;">Local drug</span>
+                    <div class="fw-semibold" id="map-drug-name"></div>
+                </div>
+                <label class="form-label form-label-sm mb-1" style="font-size:.78rem;">Search RxNorm</label>
+                <div class="cp-wrap">
+                    <input type="text" id="map-drug-search" class="form-control form-control-sm"
+                           placeholder="Type a drug name…" autocomplete="off">
+                    <input type="hidden" id="map-drug-code">
+                    <input type="hidden" id="map-drug-display">
+                </div>
+                <div class="form-text" style="font-size:.7rem;">
+                    Pick a concept to bind this drug to. The local name is not changed.
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-sm btn-outline-danger me-auto" id="map-drug-unmap">
+                    <i class="bi bi-x-circle me-1"></i>Remove mapping
+                </button>
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-primary" id="map-drug-save" disabled>Save mapping</button>
+            </div>
+        </form>
+    </div>
+</div>
 @endsection
+
+@include('admin._concept_picker')
 
 @push('scripts')
 <script>
@@ -308,6 +376,98 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (btnPrev) btnPrev.addEventListener('click', () => { if (currentPage > 1) { currentPage--; render(); } });
     if (btnNext) btnNext.addEventListener('click', () => { if (currentPage < totalPages()) { currentPage++; render(); } });
+
+    // ── RxNorm coding ───────────────────────────────────────────────────────
+    const RXNORM_SEARCH_URL = @json(route('admin.drugs.rxnorm-search'));
+    const DRUGS_BASE_URL    = @json(url('admin/drugs'));   // not a literal "/admin/..." — the app is served under a base path
+    const CSRF              = document.querySelector('meta[name="csrf-token"]')?.content
+                              || document.querySelector('input[name="_token"]')?.value;
+
+    // Picker on the "Add New Drug" field.
+    if (nameInput) {
+        new ConceptPicker(nameInput, {
+            url:          RXNORM_SEARCH_URL,
+            codeInput:    document.getElementById('drug-rxnorm-code'),
+            displayInput: document.getElementById('drug-rxnorm-display'),
+        });
+    }
+
+    // Picker inside the "map an existing drug" modal.
+    const mapModalEl  = document.getElementById('mapDrugModal');
+    const mapModal    = mapModalEl ? new bootstrap.Modal(mapModalEl) : null;
+    const mapSearch   = document.getElementById('map-drug-search');
+    const mapCode     = document.getElementById('map-drug-code');
+    const mapDisplay  = document.getElementById('map-drug-display');
+    const mapSave     = document.getElementById('map-drug-save');
+    const mapUnmap    = document.getElementById('map-drug-unmap');
+    let   mapDrugId   = null;
+
+    const mapPicker = mapSearch ? new ConceptPicker(mapSearch, {
+        url:          RXNORM_SEARCH_URL,
+        codeInput:    mapCode,
+        displayInput: mapDisplay,
+        onChange:     (code) => { mapSave.disabled = !code; },
+    }) : null;
+
+    document.querySelectorAll('.btn-map-drug').forEach(btn => {
+        btn.addEventListener('click', function () {
+            mapDrugId = this.dataset.drugId;
+            document.getElementById('map-drug-name').textContent = this.dataset.drugName;
+            mapPicker.reset();
+            mapSearch.value = this.dataset.drugName;   // seed the search with the local name
+            mapSave.disabled = true;
+            mapModal.show();
+            mapPicker.search();                        // show candidates straight away
+        });
+    });
+
+    function paintCodeCell(drugId, code, display) {
+        const row = document.querySelector(`.term-row[data-drug-id="${drugId}"] .drug-code-cell`);
+        if (!row) return;
+
+        const badge = document.createElement('span');
+        if (code) {
+            badge.className = 'code-badge';
+            badge.textContent = 'RxNorm ' + code;
+            badge.title = display || '';
+        } else {
+            badge.className = 'code-badge uncoded';
+            badge.textContent = 'uncoded';
+        }
+        row.replaceChildren(badge);
+    }
+
+    if (mapSave) {
+        document.getElementById('map-drug-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!mapCode.value) return;
+
+            const res = await fetch(`${DRUGS_BASE_URL}/${mapDrugId}/mapping`, {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body:    JSON.stringify({ rxnorm_code: mapCode.value, rxnorm_display: mapDisplay.value }),
+            });
+
+            if (!res.ok) return alert('Could not save the mapping.');
+
+            paintCodeCell(mapDrugId, mapCode.value, mapDisplay.value);
+            mapModal.hide();
+        });
+    }
+
+    if (mapUnmap) {
+        mapUnmap.addEventListener('click', async () => {
+            const res = await fetch(`${DRUGS_BASE_URL}/${mapDrugId}/mapping`, {
+                method:  'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+            });
+
+            if (!res.ok) return alert('Could not remove the mapping.');
+
+            paintCodeCell(mapDrugId, null, null);
+            mapModal.hide();
+        });
+    }
 
     if (nameInput) {
         nameInput.addEventListener('input', function () {

@@ -30,16 +30,48 @@
         .sidebar .nav-link.active { background: #dbeafe; color: #1d4ed8; font-weight: 500; }
         .sidebar .nav-link i { font-size: .95rem; }
         .content-area { flex: 1; min-width: 0; padding: 1.5rem; overflow-y: auto; }
+
+        /* Backdrop shown behind the off-canvas sidebar on phones. */
+        .sidebar-backdrop {
+            position: fixed;
+            inset: 48px 0 0 0;
+            background: rgba(0,0,0,.4);
+            z-index: 1034;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity .25s ease, visibility .25s ease;
+        }
+
+        /* ── Phones: the sidebar slides in over the content instead of eating
+              half the screen. It's hidden off-canvas until the hamburger opens it. ── */
+        @media (max-width: 767.98px) {
+            .sidebar {
+                position: fixed;
+                top: 48px;
+                bottom: 0;
+                left: 0;
+                z-index: 1035;
+                min-height: 0;
+                transform: translateX(-100%);
+                transition: transform .25s ease;
+                box-shadow: 0 0 28px rgba(0,0,0,.18);
+            }
+            .sidebar.show { transform: translateX(0); }
+            .sidebar-backdrop.show { opacity: 1; visibility: visible; }
+            .content-area { padding: 1rem; }
+        }
     </style>
     @stack('styles')
 </head>
 <body>
     @include('layouts._navbar', [
         'navContextTitle' => Auth::user()->institution?->name ?? 'OpenHIMS2',
+        'showSidebarToggle' => true,
     ])
 
     <div class="d-flex flex-grow-1">
-        <aside class="sidebar p-3 d-flex flex-column">
+        <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+        <aside class="sidebar p-3 d-flex flex-column" id="adminSidebar">
             <p class="text-uppercase text-muted fw-semibold mb-2 px-1" style="font-size:.65rem;letter-spacing:.08em;">Navigation</p>
             <nav class="nav flex-column flex-grow-1">
                 <a href="{{ route('admin.dashboard') }}"
@@ -78,9 +110,17 @@
                    class="nav-link {{ request()->routeIs('admin.terminology*') ? 'active' : '' }}">
                     <i class="bi bi-journal-medical me-2"></i>Terminology Management
                 </a>
-                <a href="{{ route('admin.system.index') }}"
-                   class="nav-link {{ request()->routeIs('admin.system*') ? 'active' : '' }}">
-                    <i class="bi bi-gear-fill me-2"></i>System Management
+                <a href="{{ route('admin.interoperability.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.interoperability*') ? 'active' : '' }}">
+                    <i class="bi bi-diagram-3-fill me-2"></i>Interoperability
+                </a>
+                <a href="{{ route('admin.files.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.files*') ? 'active' : '' }}">
+                    <i class="bi bi-folder-fill me-2"></i>File manager
+                </a>
+                <a href="{{ route('admin.database.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.database*') ? 'active' : '' }}">
+                    <i class="bi bi-database-fill-gear me-2"></i>Database
                 </a>
             </nav>
             <div class="mt-auto pt-3 border-top">
@@ -106,6 +146,33 @@
     </div>
 
     <script src="{{ asset('vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+
+    {{-- Off-canvas sidebar toggle (phones only). --}}
+    <script>
+        (function () {
+            var sidebar  = document.getElementById('adminSidebar');
+            var backdrop = document.getElementById('sidebarBackdrop');
+            var toggle   = document.getElementById('sidebarToggle');
+            if (!sidebar || !toggle) return;
+
+            function open()  { sidebar.classList.add('show');    backdrop.classList.add('show'); }
+            function close() { sidebar.classList.remove('show'); backdrop.classList.remove('show'); }
+
+            toggle.addEventListener('click', function () {
+                sidebar.classList.contains('show') ? close() : open();
+            });
+            backdrop.addEventListener('click', close);
+            // Tapping a destination should navigate and get out of the way.
+            sidebar.querySelectorAll('.nav-link').forEach(function (link) {
+                link.addEventListener('click', close);
+            });
+            // Reset if the viewport grows back to desktop while open.
+            window.addEventListener('resize', function () {
+                if (window.innerWidth >= 768) close();
+            });
+        })();
+    </script>
+
     @include('layouts._confirm_modal')
     @stack('scripts')
 </body>

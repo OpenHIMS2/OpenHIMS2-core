@@ -11,7 +11,7 @@
 
 <div class="card border-0 shadow-sm" style="max-width:700px;">
     <div class="card-body p-4">
-        <form action="{{ route('admin.users.update', $user) }}" method="POST">
+        <form action="{{ route('admin.users.update', $user) }}" method="POST" enctype="multipart/form-data">
             @csrf @method('PUT')
 
             @if($errors->any())
@@ -46,9 +46,11 @@
                 <div class="col-md-6">
                     <label class="form-label fw-medium">Role <span class="text-danger">*</span></label>
                     <select name="role" id="roleSelect" class="form-select" required>
-                        <option value="user"  {{ old('role', $user->role) == 'user'  ? 'selected' : '' }}>Clinical User</option>
-                        <option value="admin" {{ old('role', $user->role) == 'admin' ? 'selected' : '' }}>Administrator</option>
+                        <option value="user"       {{ old('role', $user->role) == 'user'       ? 'selected' : '' }}>Clinical User</option>
+                        <option value="unit_admin" {{ old('role', $user->role) == 'unit_admin' ? 'selected' : '' }}>Unit Admin</option>
+                        <option value="admin"      {{ old('role', $user->role) == 'admin'      ? 'selected' : '' }}>Administrator</option>
                     </select>
+                    <div class="form-text">Unit admins manage clinical staff within the units assigned to them.</div>
                 </div>
                 <div class="col-md-6" id="institutionField">
                     <label class="form-label fw-medium">Institution</label>
@@ -63,6 +65,10 @@
                     </select>
                 </div>
             </div>
+
+            <hr class="my-3">
+            <h6 class="fw-bold text-muted small text-uppercase mb-3">Profile Details</h6>
+            @include('partials.user-profile-fields', ['profileUser' => $user])
 
             <div id="unitsSection" style="{{ $units->isEmpty() ? 'display:none;' : '' }}" class="mb-3">
                 <label class="form-label fw-medium">Assign Units</label>

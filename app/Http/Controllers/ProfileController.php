@@ -11,7 +11,11 @@ class ProfileController extends Controller
 {
     public function edit()
     {
-        return view('profile.edit', ['user' => Auth::user()]);
+        // One responsive page for every device — it lives inside the app shell
+        // (main navbar) and reflows to a stacked, tabbed layout on phones.
+        return view('profile.edit', [
+            'user' => Auth::user(),
+        ]);
     }
 
     public function update(Request $request)

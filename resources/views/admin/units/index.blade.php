@@ -44,17 +44,17 @@
                         @csrf
                         <input type="hidden" name="institution_id" value="{{ $selectedInstitution->id }}">
                         <div class="row g-2 align-items-end mb-4">
-                            <div class="col-4">
+                            <div class="col-6 col-sm-4">
                                 <label class="form-label form-label-sm fw-medium mb-1">Unit Name</label>
                                 <input type="text" name="name" class="form-control form-control-sm"
                                        placeholder="e.g., GMC Akurana" required>
                             </div>
-                            <div class="col-2">
+                            <div class="col-6 col-sm-2">
                                 <label class="form-label form-label-sm fw-medium mb-1">Unit No.</label>
                                 <input type="text" name="unit_number" class="form-control form-control-sm"
                                        placeholder="e.g., 01">
                             </div>
-                            <div class="col-4">
+                            <div class="col-8 col-sm-4">
                                 <label class="form-label form-label-sm fw-medium mb-1">Unit Type</label>
                                 <select name="unit_template_id" class="form-select form-select-sm" required>
                                     <option value="">Select type...</option>
@@ -63,7 +63,7 @@
                                     @endforeach
                                 </select>
                             </div>
-                            <div class="col-2">
+                            <div class="col-4 col-sm-2">
                                 <button class="btn btn-primary btn-sm w-100">
                                     <i class="bi bi-plus-lg me-1"></i>Add
                                 </button>
@@ -75,6 +75,7 @@
                     @if($units->isEmpty())
                         <p class="text-muted small">No units added to this institution yet.</p>
                     @else
+                        <div class="table-responsive">
                         <table class="table table-hover table-sm align-middle">
                             <thead class="table-light">
                                 <tr>
@@ -121,6 +122,7 @@
                                 @endforeach
                             </tbody>
                         </table>
+                        </div>
                     @endif
                 </div>
             </div>
