@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class SurgeryCase extends Model
@@ -26,12 +27,31 @@ class SurgeryCase extends Model
     public const REFERRALS      = ['2D echo', 'Dermatology opinion', 'Restorative opinion', 'MRSA screening'];
     public const BLOOD_GROUPS   = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
+    public const INDICATIONS = [
+        'Primary OA',
+        'Inflammatory arthritis with Secondary OA',
+        'Post traumatic OA',
+        'Post infective OA',
+        'Primary trauma',
+        'Congenital',
+        'AVN',
+        'Other',
+    ];
+
+    public const POSTPONE_REASONS = [
+        'Heavy casualty load',
+        'Implant/s not available',
+        'Patient factors',
+        'Other',
+    ];
+
     protected $fillable = [
         'patient_id', 'unit_id',
         'arthroplasty_type', 'reg_seq', 'reg_year', 'reg_no',
-        'surgery_category', 'side', 'implant_detail', 'indication',
+        'surgery_category', 'is_priority', 'side', 'implant_detail', 'indication',
         'clinic_no', 'blood_group',
         'comorbidities', 'comorbidity_other', 'anticoagulants', 'referrals',
+        'postponements',
         'surgery_done', 'surgery_date', 'created_by',
     ];
 
@@ -39,6 +59,8 @@ class SurgeryCase extends Model
         'comorbidities'  => 'array',
         'anticoagulants' => 'array',
         'referrals'      => 'array',
+        'postponements'  => 'array',
+        'is_priority'    => 'boolean',
         'surgery_done'   => 'boolean',
         'surgery_date'   => 'date',
     ];
@@ -88,6 +110,47 @@ class SurgeryCase extends Model
     public static function implantsFor(string $type): array
     {
         return static::IMPLANTS[$type] ?? [];
+    }
+
+    /**
+     * Pre-op red flags for the register's Remarks column. Each is a short label the
+     * doctor should act on before surgery: anticoagulant, allergy, outstanding
+     * investigations, or a 2D echo too old (> 6 months) to still be valid.
+     */
+    public function remarks(): array
+    {
+        $flags = [];
+
+        // Surgery has been put off at least once — flag it on the register.
+        if (!empty($this->postponements)) {
+            $flags[] = 'Postponed';
+        }
+
+        // On an anticoagulant — bleeding risk; needs stopping / bridging before surgery.
+        if (!empty($this->anticoagulants)) {
+            $flags[] = 'On anticoagulant';
+        }
+
+        // A known allergy recorded on the patient.
+        if ($this->patient && $this->patient->allergies->isNotEmpty()) {
+            $flags[] = 'Allergy';
+        }
+
+        // Any referral / investigation still not ticked off.
+        foreach (self::REFERRALS as $item) {
+            if (!$this->referralState($item)[0]) {
+                $flags[] = 'Investigations not done';
+                break;
+            }
+        }
+
+        // 2D echo done, but older than 6 months — stale, needs repeating.
+        [$echoDone, $echoDate] = $this->referralState('2D echo');
+        if ($echoDone && $echoDate && Carbon::parse($echoDate)->lt(now()->subMonths(6))) {
+            $flags[] = '2D echo > 6 months';
+        }
+
+        return $flags;
     }
 
     /** Referral state for one item: [done, date]. */

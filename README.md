@@ -2,6 +2,8 @@
 
 A free, open-source Health Information Management System built with **Laravel 10** and **MySQL**. Designed for multi-clinic hospital networks, it supports patient registration, clinical workflows (Doctor → Nurse → Pharmacist), drug prescriptions, pharmacy stock management, medical terminology autocomplete, and a fully dynamic clinical page builder.
 
+**OpenHIMS2 is built to interoperate.** Clinical concepts are bound to international standards — drugs to **RxNorm**, diagnoses to **ICD-10-CM**, investigations to **LOINC** — and exposed through a **FHIR R4 API** that other hospital systems (**HHIMS**, **OpenMRS**, any HIS) can read directly. See [Interoperability & the FHIR API](#interoperability--the-fhir-api).
+
 ---
 
 ## Table of Contents
@@ -16,29 +18,51 @@ A free, open-source Health Information Management System built with **Laravel 10
    - [4. Create Users & Assign Views](#4-create-users--assign-views)
    - [5. Manage Drugs & Defaults](#5-manage-drugs--defaults)
    - [6. Manage Terminology](#6-manage-terminology)
-5. [Daily Clinical Use](#daily-clinical-use)
+5. [**Interoperability & the FHIR API**](#interoperability--the-fhir-api)
+   - [Standards Coding](#standards-coding)
+   - [Issuing an API Key](#issuing-an-api-key)
+   - [FHIR Endpoints](#fhir-endpoints)
+   - [Connecting OpenMRS](#connecting-openmrs)
+   - [Connecting HHIMS](#connecting-hhims)
+   - [Connecting any other HIS](#connecting-any-other-his)
+6. [Daily Clinical Use](#daily-clinical-use)
    - [Clerk Workflow](#clerk-workflow)
    - [Doctor Workflow](#doctor-workflow)
    - [Nurse Workflow](#nurse-workflow)
    - [Pharmacist Workflow](#pharmacist-workflow)
-6. [Advanced: Custom Unit Templates](#advanced-custom-unit-templates)
-7. [Advanced: Custom View Templates & Clinical Pages](#advanced-custom-view-templates--clinical-pages)
-8. [Advanced: Custom Terminology Boxes](#advanced-custom-terminology-boxes)
-9. [Advanced: Using Terminology in Blade Views](#advanced-using-terminology-in-blade-views)
-10. [Database Schema](#database-schema)
-11. [License](#license)
+7. [Advanced: Custom Unit Templates](#advanced-custom-unit-templates)
+8. [Advanced: Custom View Templates & Clinical Pages](#advanced-custom-view-templates--clinical-pages)
+9. [Advanced: Custom Terminology Boxes](#advanced-custom-terminology-boxes)
+10. [Advanced: Using Terminology in Blade Views](#advanced-using-terminology-in-blade-views)
+11. [Database Schema](#database-schema)
+12. [Testing](#testing)
+13. [License](#license)
 
 ---
 
 ## Features
+
+### Interoperability
+
+- **FHIR R4 API** — nine resources (Patient, Encounter, Condition, Observation, MedicationRequest, AllergyIntolerance, Procedure, Organization, Medication) served at `/fhir`
+- **`$everything`** — pull a patient's entire record in one Bundle
+- **Standards coding** — RxNorm for drugs, ICD-10-CM for diagnoses, LOINC for investigations and vitals
+- **API key management** — scoped, hashed, revocable keys issued from the admin panel
+- **Self-documenting** — a live FHIR CapabilityStatement at `/fhir/metadata`, plus an in-app integration guide
+
+### Clinical
 
 - Multi-clinic, multi-institution hierarchy
 - Role-based access: Admin and Clinical staff
 - Patient registration with duplicate detection (NIC / mobile)
 - Queue management per clinic per day
 - Doctor visit notes: complaints, history, examination, investigations, drugs, allergies, BP readings
+- Orthopaedic arthroplasty register (THR/TKR/TSR) with permanent registration numbers
 - Pharmacist stock management with low-stock alerts and expiry tracking
 - Prescription dispensing with audit trail
+
+### Extensibility
+
 - **Dynamic Unit Templates** — add custom clinic types from the admin UI (no code changes)
 - **Dynamic View Templates** — add custom clinical views from the admin UI; blade file auto-scaffolded with full developer guide
 - **Dynamic Terminology Boxes** — add custom terminology categories from the admin UI; slug immediately usable in clinical pages
@@ -93,7 +117,11 @@ php artisan key:generate
 # 7. Run migrations and seed default data
 php artisan migrate:fresh --seed
 
-# 8. Start the development server
+# 8. Mirror the RxNorm drug dictionary (needed before drugs can be coded)
+php artisan rxnorm:sync
+# → Mirrored 23401 RxNorm concepts.
+
+# 9. Start the development server
 php artisan serve
 # → http://127.0.0.1:8000
 ```
@@ -102,9 +130,10 @@ php artisan serve
 
 ```bash
 # Place project in H:\xampp\htdocs\openhims2
-# Access via: http://localhost/openhims2/public
+# Access via: http://localhost/openhims2      ← note: no /public
 
 # In .env set:
+# APP_URL=http://localhost/openhims2
 # DB_HOST=127.0.0.1
 # DB_DATABASE=phims
 # DB_USERNAME=root
@@ -114,7 +143,13 @@ composer install
 npm install bootstrap bootstrap-icons
 php artisan app:publish-assets
 php artisan migrate:fresh --seed
+php artisan rxnorm:sync
 ```
+
+> **No `/public` in the URL.** A root `.htaccess` rewrites requests into `public/`, and
+> `public/index.php` corrects the base path Apache reports. Old `/public/...` links are
+> permanently redirected to the clean URL. Only `public/` is web-exposed — `.env`,
+> `vendor/` and `storage/` stay unreachable.
 
 ### Option C — Import from database.sql
 
@@ -186,6 +221,7 @@ Fields:
 | Dental Clinic | DC | Dental consultations |
 | General Inward | GI | Ward/inpatient |
 | General Pharmacy | GP | Pharmacy dispensing |
+| Orthopedic Clinic | ORTHO | Arthroplasty surgery register (THR/TKR/TSR) |
 | Office | OFFICE | Admin / staff |
 
 Custom unit templates (created via Admin → Unit Templates) also appear here.
@@ -213,7 +249,8 @@ Available built-in View Templates per Unit Template:
 | DC | Doctor View, Clerk View, Nurse View |
 | GI | Doctor View, Clerk View, Nurse View |
 | GP | Doctor View, Pharmacist View, Clerk View |
-| OFFICE | Doctor View, Nurse View, Clerk View |
+| ORTHO | Doctor View, Nurse View |
+| OFFICE | Staff View |
 
 Custom view templates (created via Admin → View Templates) also appear here.
 [![Screenshot-2026-04-28-111636-Copy.png](https://i.postimg.cc/mDrwBtXG/Screenshot-2026-04-28-111636-Copy.png)](https://postimg.cc/d7zd9tcW)
@@ -247,9 +284,28 @@ The form is AJAX-driven: selecting an Institution auto-loads its Units; selectin
 
 **Admin → Drug Management**
 
-#### Adding Drug Names
+#### Adding Drug Names — with RxNorm coding
 
-Click **Add Drug** and type the drug name (e.g., `Metformin 500mg`).
+Type into **Add New Drug** and the field searches **RxNorm** as you type, showing each
+candidate with its RXCUI and type (`IN` = ingredient, `BN` = brand):
+
+```
+metfor│
+  ┌──────────────────────────────────────────────┐
+  │ metformin                    IN      6809    │
+  │ metformin hydrochloride      PIN   235743    │
+  └──────────────────────────────────────────────┘
+```
+
+Pick one and the drug is saved **with its RxNorm mapping**. Every drug in the list then
+shows either its code or an `uncoded` badge, and the 🔗 button maps one later.
+
+> **Coding is never mandatory.** A drug always saves. If no code is picked — the terminology
+> server is unreachable, or the drug genuinely has no RxNorm concept (a local ayurvedic
+> preparation, say) — it is flagged `uncoded` and can be mapped whenever you like.
+
+The RxNorm dictionary is **mirrored locally** (`php artisan rxnorm:sync`, ~23,000 concepts),
+so drug entry keeps working with no internet connection.
 
 #### Setting Drug Defaults
 
@@ -274,37 +330,68 @@ When a doctor searches for this drug, these defaults auto-fill the prescription 
 
 Terminology terms provide autocomplete suggestions in clinical forms. Terms are grouped into **boxes** (categories).
 
+#### Coded boxes vs free-text boxes
+
+Each box is bound to the code system that fits it. A box with a bound system searches that
+system when you add a term and stores the code alongside it:
+
+| Box | Bound to | Why |
+|-----|----------|-----|
+| `presenting_complaints` | **ICD-10-CM** | Symptoms and complaints |
+| `past_medical_history` | **ICD-10-CM** | Diagnosed conditions |
+| `differential_diagnosis` | **ICD-10-CM** | Diagnoses |
+| `working_diagnosis` | **ICD-10-CM** | Diagnoses |
+| `investigations` | **LOINC** | Lab and imaging tests |
+| *all other boxes* | *free text* | Durations, instructions and examination findings have **no published code system that fits them** — coding them would mean inventing codes |
+
+A coded box shows an `ICD-10-CM` / `LOINC` badge; a free-text box shows a `free text` badge
+and keeps a plain input. You can rebind any box, and custom boxes pick a system when created.
+
 #### Built-in boxes (19 system boxes, protected)
 
-| Slug | Display Name |
-|------|-------------|
-| `presenting_complaints` | Presenting Complaints |
-| `complaint_durations` | Complaint Durations |
-| `past_medical_history` | Past Medical History |
-| `past_surgical_history` | Past Surgical History |
-| `social_history` | Social History |
-| `menstrual_history` | Menstrual History |
-| `investigations` | Investigations |
-| `general_looking` | General Looking |
-| `cardiology_findings` | Cardiology Examination Findings |
-| `respiratory_findings` | Respiratory Examination Findings |
-| `abdominal_findings` | Abdominal Examination Findings |
-| `neurological_findings` | Neurological Examination |
-| `dermatological_findings` | Dermatological Findings |
-| `differential_diagnosis` | Differential Diagnosis |
-| `working_diagnosis` | Working Diagnosis |
-| `diabetes_instructions` | Diabetes Instructions |
-| `hypertension_instructions` | Hypertension Instructions |
-| `dyslipidemia_instructions` | Dyslipidemia Instructions |
-| `general_instructions` | General Instructions |
+| Slug | Display Name | Coded to |
+|------|-------------|----------|
+| `presenting_complaints` | Presenting Complaints | ICD-10-CM |
+| `past_medical_history` | Past Medical History | ICD-10-CM |
+| `differential_diagnosis` | Differential Diagnosis | ICD-10-CM |
+| `working_diagnosis` | Working Diagnosis | ICD-10-CM |
+| `investigations` | Investigations | LOINC |
+| `complaint_durations` | Complaint Durations | free text |
+| `past_surgical_history` | Past Surgical History | free text |
+| `social_history` | Social History | free text |
+| `menstrual_history` | Menstrual History | free text |
+| `general_looking` | General Looking | free text |
+| `cardiology_findings` | Cardiology Examination Findings | free text |
+| `respiratory_findings` | Respiratory Examination Findings | free text |
+| `abdominal_findings` | Abdominal Examination Findings | free text |
+| `neurological_findings` | Neurological Examination | free text |
+| `dermatological_findings` | Dermatological Findings | free text |
+| `diabetes_instructions` | Diabetes Instructions | free text |
+| `hypertension_instructions` | Hypertension Instructions | free text |
+| `dyslipidemia_instructions` | Dyslipidemia Instructions | free text |
+| `general_instructions` | General Instructions | free text |
 
 #### Adding terms
 
-Type in the "Add new term…" box within any category card and click Save. Terms appear instantly via AJAX.
+Type in the "Add new term…" box within any category card. In a **coded box** the field
+searches the bound code system:
+
+```
+asthma│                                    (working_diagnosis → ICD-10-CM)
+  ┌────────────────────────────────────────────────────┐
+  │ Unspecified asthma, uncomplicated       J45.909    │
+  │ Other asthma                            J45.998    │
+  │ Eosinophilic asthma                     J82.83     │
+  └────────────────────────────────────────────────────┘
+```
+
+Pick one and the term is saved with its code. As with drugs, coding is optional — a term
+with no match saves as `uncoded` and can be mapped later with the 🔗 button.
 
 #### Adding custom terminology boxes
 
-Click **Add Custom Box** (top-right) → enter a name (slug is auto-generated) → Create Box.
+Click **Add Custom Box** (top-right) → enter a name (slug is auto-generated) → choose a
+**code system** (or leave it free text) → Create Box.
 Your new box appears immediately with its slug displayed. See [Advanced: Custom Terminology Boxes](#advanced-custom-terminology-boxes) for how to wire it into a clinical page.
 
 #### Implementation Guide
@@ -312,6 +399,245 @@ Your new box appears immediately with its slug displayed. See [Advanced: Custom 
 Click **Implementation Guide** (top-right) for ready-to-copy code snippets showing how to embed any terminology box in a clinical blade file.
 
 [![Screenshot-2026-04-28-111743-Copy-Copy-Copy.png](https://i.postimg.cc/j5kh5t91/Screenshot-2026-04-28-111743-Copy-Copy-Copy.png)](https://postimg.cc/S2C91FmL)
+
+---
+
+## Interoperability & the FHIR API
+
+**Admin → Interoperability**
+
+OpenHIMS2 exposes its clinical data as **FHIR R4** so other hospital systems can read it
+without a custom integration for each one. This is what the standards coding above exists
+for: a prescription leaves OpenHIMS as RxNorm `6809`, not as the word "Metformin".
+
+```
+┌─────────────┐                                    ┌──────────────┐
+│   OpenMRS   │ ──┐                             ┌─ │    RxNorm    │ drugs
+├─────────────┤   │   GET /fhir/Patient/42/     │  ├──────────────┤
+│    HHIMS    │ ──┼──▶     $everything      ────┼─ │  ICD-10-CM   │ diagnoses
+├─────────────┤   │   Authorization: Bearer …   │  ├──────────────┤
+│   Any HIS   │ ──┘         (FHIR R4)           └─ │    LOINC     │ investigations
+└─────────────┘                                    └──────────────┘
+```
+
+> **The API is read-only, deliberately.** It exposes what OpenHIMS holds; it does not accept
+> records from outside. Ingestion needs patient-matching and merge rules that do not exist
+> yet, and a half-built write path silently corrupts data. The CapabilityStatement advertises
+> `read` and `search-type` only, so clients know this upfront.
+
+---
+
+### Standards Coding
+
+| Resource | Coded to | Source |
+|----------|----------|--------|
+| `MedicationRequest` | **RxNorm** | Drug mapped in Drug Management |
+| `Condition` | **ICD-10-CM** | Term mapped in Terminology Management |
+| `Observation` (vitals) | **LOINC** | Fixed codes — BP `85354-9`, height `8302-2`, weight `29463-7` |
+| `Observation` (labs) | **LOINC** | Investigation term mapped in Terminology Management |
+| `AllergyIntolerance` | *not coded* | Allergen is free text — we do not claim otherwise |
+
+A coded prescription goes out like this:
+
+```json
+{
+  "resourceType": "MedicationRequest",
+  "medicationCodeableConcept": {
+    "coding": [{
+      "system":  "http://www.nlm.nih.gov/research/umls/rxnorm",
+      "code":    "6809",
+      "display": "metformin"
+    }],
+    "text": "Metformin"
+  },
+  "dosageInstruction": [{ "text": "500 mg bd 30 days", "route": { "text": "Oral" } }]
+}
+```
+
+**An unmapped concept still returns a valid resource** — but with `text` and no `coding`:
+
+```json
+{ "medicationCodeableConcept": { "text": "Ayurvedic Paste" } }
+```
+
+That is honest, not broken. It says *"this is what was written; nobody has said what it
+means"*. A code is never fabricated. Your importer decides whether to accept, queue for
+review, or reject such a resource.
+
+> ⚠️ **A FHIR API over uncoded free text interoperates with nothing.** The Interoperability
+> page shows a coverage bar for both dictionaries and warns you when coding is thin. Map your
+> drugs and terms *before* going live with an integration.
+
+---
+
+### Issuing an API Key
+
+**Admin → Interoperability → API Keys**
+
+1. **Name** the system that will use it (e.g. `OpenMRS bridge — Kandy`), so a key can be
+   revoked later without guesswork
+2. Tick the **scopes** it needs — one per resource
+3. Optionally set an **institution** (for audit) and an **expiry date**
+4. **Generate key**
+
+```
+ohims_a1b2c3d4_XkP9…                    ← shown once, then never again
+```
+
+Only a **SHA-256 hash** is stored, so a stolen database yields no working credentials. The
+prefix (`ohims_a1b2c3d4_`) is kept in clear so a key stays identifiable in the UI and in
+logs without being reconstructable. If an integrator loses their key, issue a new one and
+revoke the old.
+
+**Scopes** — grant only what the integration needs. An appointment bridge has no business
+reading prescriptions.
+
+| Scope | Grants |
+|-------|--------|
+| `patient.read` | Patient — demographics |
+| `encounter.read` | Encounter — clinic visits |
+| `condition.read` | Condition — complaints & history |
+| `observation.read` | Observation — vitals & investigations |
+| `medicationrequest.read` | MedicationRequest — prescriptions |
+| `allergyintolerance.read` | AllergyIntolerance — allergies |
+| `procedure.read` | Procedure — surgery register |
+| `organization.read` | Organization — institutions |
+| `medication.read` | Medication — drug dictionary |
+
+Keys can be **revoked** (refused immediately, audit trail kept) or deleted. The list shows
+each key's **last used** time, so a live integration is distinguishable from a forgotten key.
+
+---
+
+### FHIR Endpoints
+
+Base URL: `http://your-host/openhims2/fhir`
+
+Authenticate with `Authorization: Bearer <key>`, or `X-API-Key: <key>` for clients that
+cannot set an Authorization header.
+
+```bash
+# 1. Discover what this server supports — no key required
+curl http://localhost/openhims2/fhir/metadata
+
+# 2. Find a patient by NIC
+curl -H "Authorization: Bearer $KEY" \
+     "http://localhost/openhims2/fhir/Patient?identifier=198512345678"
+
+# 3. Pull that patient's ENTIRE record in one call
+curl -H "Authorization: Bearer $KEY" \
+     "http://localhost/openhims2/fhir/Patient/42/\$everything"
+```
+
+| Resource | Endpoints | Search params | Scope |
+|----------|-----------|---------------|-------|
+| **Patient** | `/Patient`, `/Patient/{id}`, `/Patient/{id}/$everything` | `identifier`, `name`, `gender`, `birthdate` | `patient.read` |
+| **Encounter** | `/Encounter`, `/Encounter/{id}` | `patient`, `date` | `encounter.read` |
+| **Condition** | `/Condition` | `patient` *(required)* | `condition.read` |
+| **Observation** | `/Observation` | `patient` *(required)* | `observation.read` |
+| **MedicationRequest** | `/MedicationRequest`, `/MedicationRequest/{id}` | `patient` | `medicationrequest.read` |
+| **AllergyIntolerance** | `/AllergyIntolerance` | `patient` | `allergyintolerance.read` |
+| **Procedure** | `/Procedure`, `/Procedure/{id}` | `patient` | `procedure.read` |
+| **Organization** | `/Organization`, `/Organization/{id}` | `name` | `organization.read` |
+| **Medication** | `/Medication` | `code` | `medication.read` |
+| **metadata** | `/metadata` | — | *none — public* |
+
+All searches accept `_count` (max 200) and `page`. Bundles carry `link[relation=next]`.
+
+> **Use `$everything`.** It returns the patient plus every encounter, condition, observation,
+> prescription, allergy and procedure in a single Bundle. Without it, syncing one patient
+> means six separate searches.
+
+**`Condition` and `Observation` require a `patient` parameter** (400 otherwise). They are
+derived from visit notes rather than stored as standalone rows, so an unscoped search would
+have to walk every note in the system.
+
+#### Errors
+
+Every failure is a FHIR `OperationOutcome` — never an HTML error page:
+
+```json
+{
+  "resourceType": "OperationOutcome",
+  "issue": [{
+    "severity":    "error",
+    "code":        "forbidden",
+    "diagnostics": "This API key does not hold the 'condition.read' scope."
+  }]
+}
+```
+
+| Status | Meaning |
+|--------|---------|
+| `401` | No key, unknown key, or a revoked/expired one |
+| `403` | Valid key, but missing the scope this resource needs |
+| `404` | Unknown resource id |
+| `400` | A required search parameter is missing |
+| `429` | Rate limited — **300 req/min per key**. Honour `Retry-After` |
+
+---
+
+### Connecting OpenMRS
+
+OpenMRS speaks FHIR R4 natively via its **fhir2** module, so no translation layer is needed —
+it consumes these resources directly, and the RxNorm/ICD-10 codings survive the trip intact.
+
+1. Install the `fhir2` module (Administration → Manage Modules)
+2. Issue a key with `patient.read`, `encounter.read`, `condition.read`, `observation.read`,
+   `medicationrequest.read`
+3. Have your sync task call `$everything` per patient and map the Bundle into OpenMRS's own
+   FHIR endpoints
+4. **Match patients on the NIC identifier** (`http://moh.gov.lk/nic`) — never on name
+
+```bash
+curl -H "Authorization: Bearer $KEY" \
+     "http://localhost/openhims2/fhir/Patient/42/\$everything" \
+  | jq '.entry[].resource'
+```
+
+---
+
+### Connecting HHIMS
+
+HHIMS is a PHP/MySQL system with no FHIR layer, so it needs a small bridge script. It can
+use the simpler `X-API-Key` header.
+
+```php
+// bridge.php — pull today's visits into HHIMS
+$ch = curl_init("http://localhost/openhims2/fhir/Encounter?date=" . date('Y-m-d'));
+curl_setopt($ch, CURLOPT_HTTPHEADER, ["X-API-Key: " . $key]);
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+
+$bundle = json_decode(curl_exec($ch), true);
+
+foreach ($bundle['entry'] as $entry) {
+    $enc       = $entry['resource'];
+    $patientId = str_replace('Patient/', '', $enc['subject']['reference']);
+    // … upsert into HHIMS, matching on the patient's NIC
+}
+```
+
+- Page with `_count` and `page`; the Bundle's `link[relation=next]` gives the next URL directly
+- Resolve a drug to your own dictionary with `/Medication?code=6809` (the RxNorm code)
+- Store the **NIC** as your matching key — the numeric `Patient/{id}` is local to OpenHIMS and
+  means nothing in HHIMS
+
+---
+
+### Connecting any other HIS
+
+1. **Read `/metadata` first.** It is generated from the live configuration, so it is never out
+   of date. Do not hard-code the resource list from this README.
+2. **Match on identifiers, never on names.** Use the NIC (`http://moh.gov.lk/nic`) or the PHN.
+   Two patients share a name far more often than anyone expects.
+3. **Treat `Patient/{id}` as opaque.** It is OpenHIMS's internal id — stable here, meaningless
+   elsewhere.
+4. **Handle uncoded concepts explicitly.** Decide up front whether a resource with `text` but
+   no `coding` is imported, queued for review, or rejected.
+5. **Expect `OperationOutcome` on every error.** Never parse the response body as HTML.
+
+The **Integration Guide** tab on the Interoperability page carries this same documentation
+in-app, with copy-to-clipboard snippets.
 
 ---
 
@@ -403,7 +729,7 @@ The nurse view does not modify clinical data.
 
 ## Advanced: Custom Unit Templates
 
-Unit Templates define clinic types. The 5 built-in templates (GMC, DC, GI, GP, OFFICE) are **system-protected** and cannot be deleted. You can add your own.
+Unit Templates define clinic types. The 6 built-in templates (GMC, DC, GI, GP, ORTHO, OFFICE) are **system-protected** and cannot be deleted. You can add your own.
 
 ### Via Admin UI (recommended)
 
@@ -840,7 +1166,7 @@ users (id, name, email, role, institution_id, ...)
     ├── [pivot] user_units (user_id, unit_id)
     └── [pivot] user_views (user_id, unit_view_id)
 
-terminology_categories (id, name, slug, description, is_system, sort_order)
+terminology_categories (id, name, slug, description, code_system, is_system, sort_order)
     └── terminology_terms (id, category [→slug], term)
 
 patients (id, name, dob, nic, mobile, phn, address)
@@ -858,7 +1184,44 @@ drug_names (id, name)
 
 pharmacy_stock (id, unit_view_id, drug_name, remaining, expiry_date, threshold)
     └── pharmacy_restock_logs (id, stock_id, action, amount, performed_by)
+
+surgery_cases (id, patient_id, unit_id, arthroplasty_type, reg_no, surgery_done, ...)
+
+── Interoperability ──────────────────────────────────────────────────────────
+
+concept_mappings (id, mappable_type, mappable_id, system, code, display, is_primary)
+    ↑ polymorphic — one row = one FHIR Coding.
+      Shared by drug_names and terminology_terms; a concept may hold several codings.
+
+rxnorm_concepts (rxcui, name, tty)
+    ↑ local mirror of the RxNorm dictionary — `php artisan rxnorm:sync`
+
+api_keys (id, name, key_prefix, key_hash, scopes, institution_id,
+          last_used_at, expires_at, revoked_at, created_by)
+    ↑ only the SHA-256 hash is stored; the plaintext is shown once
 ```
+
+### Why one mapping table, not a column per system
+
+`concept_mappings` is **polymorphic**, so `drug_names` and `terminology_terms` share it —
+and so a concept can carry codings from several systems at once, which is the entire point
+of a mapping table. Future coded entities (allergies, procedures) reuse it without a schema
+change.
+
+The `HasConceptMappings` trait (`app/Models/Concerns/`) provides `addMapping()`, `isCoded()`
+and `toCodeableConcept()`, which emits a valid **FHIR CodeableConcept**. System URIs live in
+`config/terminology.php`, not at the export site.
+
+### Interoperability code layout
+
+| Path | Purpose |
+|------|---------|
+| `config/fhir.php` | **Single source of truth** for the API surface — the CapabilityStatement, the admin endpoint reference and the scope picker are all generated from it, so they cannot drift |
+| `config/terminology.php` | Code systems, their FHIR URIs, and which box binds to which |
+| `routes/fhir.php` | The `/fhir` routes — stateless, no session, no CSRF |
+| `app/Support/Fhir/Mapper.php` | Records → FHIR resources |
+| `app/Support/Fhir/TerminologyCoder.php` | Free text → coded `CodeableConcept` |
+| `app/Http/Middleware/AuthenticateApiKey.php` | Key + scope enforcement |
 
 ### is_system flag
 
@@ -887,6 +1250,26 @@ pharmacy_stock (id, unit_view_id, drug_name, remaining, expiry_date, threshold)
 | `visited` | Doctor done, awaiting pharmacy |
 | `dispensed` | Pharmacy dispensed |
 | `cancelled` | Removed from queue |
+
+---
+
+## Testing
+
+```bash
+# One-time: create the test database
+mysql -u root -p -e "CREATE DATABASE phims_test;"
+
+php artisan test
+```
+
+> **Tests run against `phims_test`, not `phims`.** `RefreshDatabase` drops every table it
+> touches — without the separate database configured in `phpunit.xml`, running the suite
+> would destroy your development data.
+
+The suite covers standards coding (`tests/Feature/ConceptMappingTest.php`) and the FHIR API
+(`tests/Feature/FhirApiTest.php`), including that keys are hashed and never stored, that a
+key without the right scope is refused, that codings survive onto FHIR resources, and that an
+unmapped concept returns `text` with no fabricated `coding`.
 
 ---
 

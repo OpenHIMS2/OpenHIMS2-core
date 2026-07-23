@@ -19,6 +19,7 @@ class ClinicalMiddleware
             return redirect()->route('admin.dashboard');
         }
 
+        // Unit admins are also clinical users of their unit — let them through.
         return $next($request);
     }
 }

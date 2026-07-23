@@ -45,7 +45,7 @@
         </div>
 
         <div class="col-sm-6" id="op-age-row">
-            <label class="form-label form-label-sm mb-1">Age (years)</label>
+            <label class="form-label form-label-sm mb-1">Age (years) <span class="text-danger">*</span></label>
             <input type="number" name="age" id="op-age" value="{{ old('age') }}"
                    class="form-control form-control-sm @error('age') is-invalid @enderror"
                    min="0" max="150" placeholder="e.g. 64">
@@ -63,7 +63,7 @@
                     @error('nic') <div class="invalid-feedback">{{ $message }}</div> @enderror
                 </div>
                 <div class="col-sm-6">
-                    <label class="form-label form-label-sm mb-1">Mobile Number</label>
+                    <label class="form-label form-label-sm mb-1">Mobile Number <span class="text-danger">*</span></label>
                     <input type="text" name="mobile" id="op-mobile" value="{{ old('mobile') }}"
                            class="form-control form-control-sm @error('mobile') is-invalid @enderror"
                            placeholder="e.g. 0771234567" autocomplete="off">
@@ -101,6 +101,19 @@
                       class="form-control form-control-sm @error('address') is-invalid @enderror"
                       placeholder="House No., Street, City, District">{{ old('address') }}</textarea>
             @error('address') <div class="invalid-feedback">{{ $message }}</div> @enderror
+        </div>
+
+        {{-- Allergies — stored as patient_allergies rows, surfaced as a red remark on the register --}}
+        <div class="col-12">
+            <label class="form-label form-label-sm mb-1">
+                <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Allergies
+                <span class="text-muted">(optional)</span>
+            </label>
+            <input type="text" name="allergies" value="{{ old('allergies') }}"
+                   class="form-control form-control-sm @error('allergies') is-invalid @enderror"
+                   placeholder="e.g. Penicillin, Aspirin" autocomplete="off">
+            @error('allergies') <div class="invalid-feedback">{{ $message }}</div> @enderror
+            <div class="form-text" style="font-size:.7rem;">Separate multiple allergies with commas. Leave blank if none known.</div>
         </div>
 
         {{-- Duplicate patient warning (AJAX on NIC/mobile blur, and after a server-side catch) --}}

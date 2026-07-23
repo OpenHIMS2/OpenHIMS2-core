@@ -8,7 +8,8 @@ use App\Http\Controllers\Admin\ViewTemplateController;
 use App\Http\Controllers\Admin\UnitManagementController;
 use App\Http\Controllers\Admin\ViewManagementController;
 use App\Http\Controllers\Admin\UserManagementController;
-use App\Http\Controllers\Admin\SystemController;
+use App\Http\Controllers\Admin\FileManagerController;
+use App\Http\Controllers\Admin\DatabaseController;
 use App\Http\Controllers\Admin\TerminologyController;
 use App\Http\Controllers\Admin\DrugManagementController;
 use App\Http\Controllers\Admin\InteroperabilityController;
@@ -19,6 +20,7 @@ use App\Http\Controllers\Clinical\NurseController;
 use App\Http\Controllers\Clinical\PharmacistController;
 use App\Http\Controllers\Clinical\GpDoctorController;
 use App\Http\Controllers\Clinical\OrthoController;
+use App\Http\Controllers\UnitAdmin\UserController as UnitAdminUserController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
 use Illuminate\Support\Facades\Route;
@@ -94,8 +96,30 @@ Route::prefix('admin')->middleware('admin')->name('admin.')->group(function () {
     Route::post('interoperability/keys/{apiKey}/revoke',  [InteroperabilityController::class, 'revokeKey']) ->name('interoperability.keys.revoke');
     Route::delete('interoperability/keys/{apiKey}',       [InteroperabilityController::class, 'destroyKey'])->name('interoperability.keys.destroy');
 
-    // System management
-    Route::get('system', [SystemController::class, 'index'])->name('system.index');
+    // File manager — browse and edit the project's own source files
+    Route::get('files',            [FileManagerController::class, 'index'])->name('files.index');
+    Route::get('files/edit',       [FileManagerController::class, 'edit']) ->name('files.edit');
+    Route::put('files',            [FileManagerController::class, 'update'])->name('files.update');
+    Route::post('files/file',      [FileManagerController::class, 'storeFile'])  ->name('files.file.store');
+    Route::post('files/folder',    [FileManagerController::class, 'storeFolder'])->name('files.folder.store');
+    Route::delete('files',         [FileManagerController::class, 'destroy'])    ->name('files.destroy');
+
+    // Database — phpMyAdmin-style table browser + raw SQL console
+    Route::get('database',        [DatabaseController::class, 'index'])->name('database.index');
+    Route::get('database/table',  [DatabaseController::class, 'table'])->name('database.table');
+    Route::post('database/sql',   [DatabaseController::class, 'runSql'])->name('database.sql');
+});
+
+// ---------------------------------------------------------------------------
+// Unit admin — manage clinical staff within one's own unit(s)
+// ---------------------------------------------------------------------------
+Route::prefix('unit-admin')->middleware(['auth', 'unit.admin'])->name('unit-admin.')->group(function () {
+    Route::get('users',              [UnitAdminUserController::class, 'index'])  ->name('users.index');
+    Route::get('users/create',       [UnitAdminUserController::class, 'create']) ->name('users.create');
+    Route::post('users',             [UnitAdminUserController::class, 'store'])  ->name('users.store');
+    Route::get('users/{user}/edit',  [UnitAdminUserController::class, 'edit'])   ->name('users.edit');
+    Route::put('users/{user}',       [UnitAdminUserController::class, 'update']) ->name('users.update');
+    Route::delete('users/{user}',    [UnitAdminUserController::class, 'destroy'])->name('users.destroy');
 });
 
 // ---------------------------------------------------------------------------
@@ -116,6 +140,7 @@ Route::middleware('auth')->prefix('reports')->name('reports.')->group(function (
     Route::get('/patient/{patient}/letter-data',    [ReportController::class, 'letterData'])               ->name('letter-data');
     Route::post('/clinic-confirmation-letter',      [ReportController::class, 'clinicConfirmationLetter']) ->name('clinic-confirmation-letter');
     Route::get('/monthly-clinic',                   [ReportController::class, 'monthlyClinic'])            ->name('monthly-clinic');
+    Route::get('/monthly-ortho',                    [ReportController::class, 'monthlyOrtho'])             ->name('monthly-ortho');
 });
 
 // ---------------------------------------------------------------------------
@@ -186,13 +211,17 @@ Route::prefix('clinical')->middleware('clinical')->name('clinical.')->group(func
 
     // Ortho routes — all before /{unitView} catch-all
     Route::get('/{unitView}/ortho/cases',                            [OrthoController::class, 'caseList'])       ->name('ortho.cases');
+    Route::get('/{unitView}/ortho/statistics',                       [OrthoController::class, 'statistics'])     ->name('ortho.statistics');
     Route::get('/{unitView}/ortho/patient-search',                   [OrthoController::class, 'patientSearch'])  ->name('ortho.patient-search');
     Route::get('/{unitView}/ortho/reg-no',                           [OrthoController::class, 'regNo'])          ->name('ortho.reg-no');
     Route::post('/{unitView}/ortho/cases',                           [OrthoController::class, 'store'])          ->name('ortho.store');
     Route::get('/{unitView}/ortho/case/{surgeryCase}',               [OrthoController::class, 'show'])           ->name('ortho.case');
     Route::get('/{unitView}/ortho/case/{surgeryCase}/edit',          [OrthoController::class, 'edit'])           ->name('ortho.edit');
     Route::patch('/{unitView}/ortho/case/{surgeryCase}',             [OrthoController::class, 'update'])         ->name('ortho.update');
+    Route::delete('/{unitView}/ortho/case/{surgeryCase}',            [OrthoController::class, 'destroy'])        ->name('ortho.destroy');
     Route::post('/{unitView}/ortho/case/{surgeryCase}/surgery',      [OrthoController::class, 'surgeryStatus'])  ->name('ortho.surgery');
+    Route::post('/{unitView}/ortho/case/{surgeryCase}/postpone',     [OrthoController::class, 'postpone'])       ->name('ortho.postpone');
+    Route::delete('/{unitView}/ortho/case/{surgeryCase}/postpone/{index}', [OrthoController::class, 'removePostponement'])->name('ortho.postpone.remove');
     Route::post('/{unitView}/ortho/case/{surgeryCase}/referrals',    [OrthoController::class, 'updateReferrals'])->name('ortho.referrals');
 
     // GP Doctor / MO observer routes

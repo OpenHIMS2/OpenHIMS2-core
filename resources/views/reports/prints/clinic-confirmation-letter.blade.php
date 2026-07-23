@@ -75,6 +75,13 @@
             line-height: 1.2;
             margin-bottom: 6px;
         }
+        .letter-org-unit {
+            font-size: 11pt;
+            font-weight: bold;
+            color: #3b4d75;
+            line-height: 1.3;
+            margin-bottom: 6px;
+        }
         .letter-org-detail {
             font-size: 9.5pt;
             color: #444;
@@ -301,6 +308,7 @@
                 <div class="letter-org-name">
                     {{ $institution?->name ?? 'Health Institution' }}
                 </div>
+                <div class="letter-org-unit">{{ $unit->name }}</div>
                 <div class="letter-org-detail">
                     @if($institution?->address)
                         <div>{{ $institution->address }}</div>
@@ -334,6 +342,7 @@
         <div class="body-text">
             This is to certify that the following patient is duly registered and is currently under
             active medical supervision and care at
+            <strong>{{ $unit->name }}</strong>,
             <strong>{{ $institution?->name ?? 'this institution' }}</strong>.
             All information herein is provided for official purposes and is accurate to the best
             of our knowledge at the time of this letter.
@@ -412,8 +421,21 @@
         <div class="signature-block">
             <div class="sig-left">
                 <span class="sig-line"></span>
-                <div class="sig-label">Medical Officer In Charge</div>
-                <div class="sig-sub">{{ $institution?->name ?? '' }}</div>
+                <div class="sig-label">
+                    {{ $doctor->designation ? $doctor->designation . ' ' : '' }}{{ $doctor->name }}
+                </div>
+                @if($doctor->specialty)
+                    <div class="sig-sub">{{ $doctor->specialty }}</div>
+                @endif
+                @if($doctor->qualification)
+                    <div class="sig-sub">{{ $doctor->qualification }}</div>
+                @endif
+                @if($doctor->registration_no)
+                    <div class="sig-sub">Reg. No: {{ $doctor->registration_no }}</div>
+                @endif
+                <div class="sig-sub">
+                    {{ $unit->name }}@if($institution), {{ $institution->name }}@endif
+                </div>
                 <div class="sig-sub">Date: {{ $printDate }}</div>
             </div>
             <div class="sig-right">

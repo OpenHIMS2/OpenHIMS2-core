@@ -7,7 +7,7 @@
 
 @section('content')
 @php
-    $patientMode = old('patient_mode', 'existing');
+    $patientMode = old('patient_mode', 'new');
     $dup         = session('duplicate_patient');
     // Reopen the modal when a submission bounced back, so nothing typed is lost.
     $reopenModal = $errors->any() || $dup;
@@ -32,9 +32,11 @@
 
 @include('clinical.ortho._register', ['canEdit' => true])
 
+@include('clinical.ortho._mobile_nav', ['active' => 'register', 'showNew' => true])
+
 {{-- ── New Surgery Case Modal ──────────────────────────────────────────────── --}}
 <div class="modal fade" id="newCaseModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
         <div class="modal-content border-0" style="border-radius:1rem;">
             <div class="modal-header border-0 px-4 pt-4 pb-2">
                 <div class="d-flex align-items-center gap-2">

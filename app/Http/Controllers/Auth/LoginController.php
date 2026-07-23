@@ -11,12 +11,17 @@ class LoginController extends Controller
     public function showLoginForm()
     {
         if (Auth::check()) {
-            return Auth::user()->isAdmin()
-                ? redirect()->route('admin.dashboard')
-                : redirect()->route('clinical.dashboard');
+            return redirect($this->homeFor(Auth::user()));
         }
 
         return view('auth.login');
+    }
+
+    /** Where a signed-in user belongs, by role. Unit admins go to their unit's
+     *  clinical home like other users; user management is reached from there. */
+    private function homeFor($user): string
+    {
+        return $user->isAdmin() ? route('admin.dashboard') : route('clinical.dashboard');
     }
 
     public function login(Request $request)
@@ -37,9 +42,16 @@ class LoginController extends Controller
             return redirect()->route('admin.dashboard');
         }
 
+        // Unit admins land on their unit's home like any clinical user; user
+        // management is an extra reached from the app launcher. With no view
+        // assigned, they still have somewhere to go — the user list.
         $assignedViews = $user->views;
 
         if ($assignedViews->isEmpty()) {
+            if ($user->isUnitAdmin()) {
+                return redirect()->route('unit-admin.users.index');
+            }
+
             Auth::logout();
             return back()->withErrors(['email' => 'No clinical view is assigned to your account. Contact your administrator.'])->withInput();
         }

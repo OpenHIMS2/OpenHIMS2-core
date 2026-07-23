@@ -70,9 +70,12 @@ class OrthoController extends Controller
         $cases = $base
             ->where('arthroplasty_type', $type)
             ->tap(fn ($q) => $this->applyFilters($q, $request))
-            ->with('patient')
-            ->orderByDesc('reg_year')
-            ->orderByDesc('reg_seq')
+            ->with('patient.allergies')
+            // Order: priority cases first, then by number of postponements, then oldest.
+            ->orderByDesc('is_priority')
+            ->orderByRaw('COALESCE(JSON_LENGTH(postponements), 0) DESC')
+            ->orderBy('reg_year')
+            ->orderBy('reg_seq')
             ->paginate(10)
             ->withQueryString();
 
@@ -215,6 +218,7 @@ class OrthoController extends Controller
             }
 
             $patient = Patient::create($this->validatePatient($request));
+            $this->syncPatientAllergies($request, $patient);
             $data['patient_id'] = $patient->id;
         }
 
@@ -223,9 +227,10 @@ class OrthoController extends Controller
             'unit_id'           => $unitView->unit_id,
             'arthroplasty_type' => $data['arthroplasty_type'],
             'surgery_category'  => $data['surgery_category'],
+            'is_priority'       => $request->boolean('is_priority'),
             'side'              => $data['side'],
             'implant_detail'    => $data['implant_detail']    ?? null,
-            'indication'        => $data['indication']        ?? null,
+            'indication'        => $this->resolveIndication($data),
             'clinic_no'         => $data['clinic_no']         ?? null,
             'blood_group'       => $data['blood_group']       ?? null,
             'comorbidities'     => $data['comorbidities']     ?? [],
@@ -241,6 +246,164 @@ class OrthoController extends Controller
     }
 
     // -----------------------------------------------------------------------
+    // GET /{unitView}/ortho/statistics  — analytics for this unit's register
+    // -----------------------------------------------------------------------
+    public function statistics(Request $request, UnitView $unitView)
+    {
+        $this->authorizeView($unitView);
+        $unitView->load('unit.institution', 'viewTemplate');
+
+        // Optional registration-date range. Bad input is ignored, not fatal.
+        $from = ($d = $request->input('from')) && strtotime($d) ? date('Y-m-d', strtotime($d)) : null;
+        $to   = ($d = $request->input('to'))   && strtotime($d) ? date('Y-m-d', strtotime($d)) : null;
+
+        // Optional arthroplasty-type filter — null means "all types".
+        $type = in_array($request->input('type'), SurgeryCase::TYPES, true)
+            ? $request->input('type')
+            : null;
+
+        $cases = SurgeryCase::where('unit_id', $unitView->unit_id)
+            ->when($type, fn ($q) => $q->where('arthroplasty_type', $type))
+            ->when($from, fn ($q) => $q->whereDate('created_at', '>=', $from))
+            ->when($to,   fn ($q) => $q->whereDate('created_at', '<=', $to))
+            ->with('patient')
+            ->get();
+
+        $stats     = $this->buildStatistics($cases);
+        $pageTitle = 'Statistics — ' . $unitView->unit->name;
+
+        return view('clinical.ortho.statistics', compact('unitView', 'stats', 'pageTitle', 'from', 'to', 'type'));
+    }
+
+    /** Crunch a unit's surgery cases into the numbers the dashboard renders. */
+    private function buildStatistics($cases): array
+    {
+        $total   = $cases->count();
+        $done    = $cases->where('surgery_done', true)->count();
+        $pending = $total - $done;
+
+        // ── Postponements ──────────────────────────────────────────────────
+        $postponedCases = $cases->filter(fn ($c) => !empty($c->postponements));
+        $reasonCounts   = array_fill_keys(SurgeryCase::POSTPONE_REASONS, 0);
+        foreach ($postponedCases as $c) {
+            foreach ($c->postponements as $p) {
+                $r = $p['reason'] ?? 'Other';
+                $reasonCounts[$r] = ($reasonCounts[$r] ?? 0) + 1;
+            }
+        }
+        $postponeEvents = array_sum($reasonCounts);
+
+        // ── Demographics ───────────────────────────────────────────────────
+        $ages   = $cases->map(fn ($c) => $c->patient?->computed_age)->filter(fn ($a) => $a !== null)->values();
+        $ageBands = ['<40' => 0, '40–49' => 0, '50–59' => 0, '60–69' => 0, '70–79' => 0, '80+' => 0];
+        foreach ($ages as $a) {
+            $key = $a < 40 ? '<40' : ($a < 50 ? '40–49' : ($a < 60 ? '50–59'
+                 : ($a < 70 ? '60–69' : ($a < 80 ? '70–79' : '80+'))));
+            $ageBands[$key]++;
+        }
+
+        $sexMap = ['male' => 'Male', 'female' => 'Female', 'other' => 'Other'];
+        $sex    = array_fill_keys(array_values($sexMap), 0);
+        foreach ($cases as $c) {
+            $label = $sexMap[$c->patient?->gender] ?? 'Other';
+            $sex[$label]++;
+        }
+        $sex = array_filter($sex);   // drop empty buckets
+
+        // ── Procedure mix ──────────────────────────────────────────────────
+        $byType = [];
+        foreach (SurgeryCase::TYPES as $t) {
+            $n = $cases->where('arthroplasty_type', $t)->count();
+            if ($n) { $byType[$t] = $n; }
+        }
+
+        $byCat = [
+            'New'      => $cases->where('surgery_category', 'new')->count(),
+            'Revision' => $cases->where('surgery_category', 'revision')->count(),
+        ];
+        $byCat = array_filter($byCat);
+
+        $bySide = [
+            'Left'  => $cases->where('side', 'left')->count(),
+            'Right' => $cases->where('side', 'right')->count(),
+        ];
+        $bySide = array_filter($bySide);
+
+        $implants = $cases->filter(fn ($c) => $c->implant_detail)
+            ->groupBy('implant_detail')->map->count()->sortDesc()->toArray();
+
+        // ── Comorbidity prevalence ─────────────────────────────────────────
+        $comorb = array_fill_keys(SurgeryCase::COMORBIDITIES, 0);
+        foreach ($cases as $c) {
+            foreach ((array) $c->comorbidities as $cm) {
+                $comorb[$cm] = ($comorb[$cm] ?? 0) + 1;
+            }
+        }
+        $comorb = array_filter($comorb);
+        arsort($comorb);
+
+        $anticoag = $cases->filter(fn ($c) => !empty($c->anticoagulants))->count();
+
+        // ── Waiting time (registration → surgery, or → today if pending) ───
+        $doneWaits = $cases->where('surgery_done', true)->filter(fn ($c) => $c->surgery_date)
+            ->map(fn ($c) => (int) $c->created_at->startOfDay()->diffInDays($c->surgery_date->startOfDay()));
+
+        $pendingCases = $cases->where('surgery_done', false);
+        $pendingWaits = $pendingCases
+            ->map(fn ($c) => (int) $c->created_at->startOfDay()->diffInDays(now()->startOfDay()));
+
+        $waitBands = ['<1 mo' => 0, '1–3 mo' => 0, '3–6 mo' => 0, '6–12 mo' => 0, '>12 mo' => 0];
+        foreach ($pendingWaits as $d) {
+            $m = $d / 30;
+            $key = $m < 1 ? '<1 mo' : ($m < 3 ? '1–3 mo' : ($m < 6 ? '3–6 mo' : ($m < 12 ? '6–12 mo' : '>12 mo')));
+            $waitBands[$key]++;
+        }
+
+        $longestCase = $pendingCases->sortBy('created_at')->first();
+        $longest = $longestCase ? [
+            'name' => $longestCase->patient?->name ?? '—',
+            'reg'  => $longestCase->reg_no,
+            'days' => (int) $longestCase->created_at->startOfDay()->diffInDays(now()->startOfDay()),
+        ] : null;
+
+        return [
+            'kpi' => [
+                'total'          => $total,
+                'done'           => $done,
+                'pending'        => $pending,
+                'postponed'      => $postponedCases->count(),
+                'postponeEvents' => $postponeEvents,
+                'revisionRate'   => $total ? round(($byCat['Revision'] ?? 0) / $total * 100) : 0,
+                'avgAge'         => $ages->count() ? round($ages->avg(), 1) : null,
+                'avgPendingWait' => $pendingWaits->count() ? (int) round($pendingWaits->avg()) : null,
+                'medianDoneWait' => $this->median($doneWaits),
+                'avgDoneWait'    => $doneWaits->count() ? (int) round($doneWaits->avg()) : null,
+            ],
+            'type'          => $byType,
+            'sex'           => $sex,
+            'category'      => $byCat,
+            'side'          => $bySide,
+            'age'           => $ageBands,
+            'implants'      => $implants,
+            'comorbidities' => $comorb,
+            'anticoag'      => $anticoag,
+            'postpone'      => ['reasons' => array_filter($reasonCounts), 'longest' => $longest],
+            'wait'          => ['bands' => $waitBands, 'longest' => $longest],
+        ];
+    }
+
+    private function median($collection): ?int
+    {
+        $values = $collection->sort()->values();
+        $n = $values->count();
+        if ($n === 0) {
+            return null;
+        }
+        $mid = intdiv($n, 2);
+        return (int) round($n % 2 ? $values[$mid] : ($values[$mid - 1] + $values[$mid]) / 2);
+    }
+
+    // -----------------------------------------------------------------------
     // GET /{unitView}/ortho/case/{surgeryCase}  — case record
     // -----------------------------------------------------------------------
     public function show(UnitView $unitView, SurgeryCase $surgeryCase)
@@ -249,7 +412,7 @@ class OrthoController extends Controller
         $this->authorizeCase($unitView, $surgeryCase);
 
         $unitView->load('unit.institution', 'viewTemplate');
-        $surgeryCase->load('patient', 'createdBy');
+        $surgeryCase->load('patient.allergies', 'createdBy');
 
         $canEdit   = $this->isDoctor($unitView);
         $pageTitle = $surgeryCase->reg_no . ' — ' . $surgeryCase->patient->name;
@@ -266,7 +429,7 @@ class OrthoController extends Controller
         $this->authorizeCase($unitView, $surgeryCase);
 
         $unitView->load('unit.institution', 'viewTemplate');
-        $surgeryCase->load('patient');
+        $surgeryCase->load('patient.allergies');
 
         $pageTitle = 'Edit ' . $surgeryCase->reg_no;
 
@@ -284,12 +447,18 @@ class OrthoController extends Controller
 
         $request->merge(['arthroplasty_type' => $surgeryCase->arthroplasty_type]);
         $data = $this->validateCase($request, $unitView, $surgeryCase);
+        $request->validate(['allergies' => 'nullable|string|max:1000']);
+
+        // Allergies live on the shared patient record, edited here for convenience.
+        $surgeryCase->loadMissing('patient.allergies');
+        $this->syncPatientAllergies($request, $surgeryCase->patient);
 
         $surgeryCase->update([
             'surgery_category'  => $data['surgery_category'],
+            'is_priority'       => $request->boolean('is_priority'),
             'side'              => $data['side'],
             'implant_detail'    => $data['implant_detail']    ?? null,
-            'indication'        => $data['indication']        ?? null,
+            'indication'        => $this->resolveIndication($data),
             'clinic_no'         => $data['clinic_no']         ?? null,
             'blood_group'       => $data['blood_group']       ?? null,
             'comorbidities'     => $data['comorbidities']     ?? [],
@@ -301,6 +470,23 @@ class OrthoController extends Controller
         return redirect()
             ->route('clinical.ortho.case', [$unitView->id, $surgeryCase->id])
             ->with('success', 'Case ' . $surgeryCase->reg_no . ' updated.');
+    }
+
+    // -----------------------------------------------------------------------
+    // DELETE /{unitView}/ortho/case/{surgeryCase}
+    // The patient record is shared and is left untouched — only the case is removed.
+    // -----------------------------------------------------------------------
+    public function destroy(UnitView $unitView, SurgeryCase $surgeryCase)
+    {
+        $this->authorizeDoctor($unitView);
+        $this->authorizeCase($unitView, $surgeryCase);
+
+        $regNo = $surgeryCase->reg_no;
+        $surgeryCase->delete();
+
+        return redirect()
+            ->route('clinical.show', $unitView->id)
+            ->with('success', 'Surgery case ' . $regNo . ' deleted.');
     }
 
     // -----------------------------------------------------------------------
@@ -331,6 +517,60 @@ class OrthoController extends Controller
     }
 
     // -----------------------------------------------------------------------
+    // POST /{unitView}/ortho/case/{surgeryCase}/postpone
+    // Record a postponement (reason + date) against a still-pending case.
+    // -----------------------------------------------------------------------
+    public function postpone(Request $request, UnitView $unitView, SurgeryCase $surgeryCase)
+    {
+        $this->authorizeDoctor($unitView);
+        $this->authorizeCase($unitView, $surgeryCase);
+
+        if ($surgeryCase->surgery_done) {
+            return back()->with('error', 'A completed surgery cannot be postponed.');
+        }
+
+        $data = $request->validate([
+            'reason'       => ['required', Rule::in(SurgeryCase::POSTPONE_REASONS)],
+            'reason_other' => ['nullable', 'required_if:reason,Other', 'string', 'max:255'],
+            'postponed_on' => ['required', 'date', 'before_or_equal:today'],
+        ]);
+
+        $entries   = $surgeryCase->postponements ?? [];
+        $entries[] = [
+            'date'         => date('Y-m-d', strtotime($data['postponed_on'])),
+            'reason'       => $data['reason'],
+            'reason_other' => $data['reason'] === 'Other' ? trim($data['reason_other']) : null,
+            'by'           => Auth::user()->name,
+            'at'           => now()->toDateTimeString(),
+        ];
+
+        $surgeryCase->update(['postponements' => $entries]);
+
+        return back()->with('success', 'Surgery postponed — reason recorded.');
+    }
+
+    // -----------------------------------------------------------------------
+    // DELETE /{unitView}/ortho/case/{surgeryCase}/postpone/{index}
+    // Remove a single postponement note (identified by its position in the list).
+    // -----------------------------------------------------------------------
+    public function removePostponement(UnitView $unitView, SurgeryCase $surgeryCase, int $index)
+    {
+        $this->authorizeDoctor($unitView);
+        $this->authorizeCase($unitView, $surgeryCase);
+
+        $entries = $surgeryCase->postponements ?? [];
+
+        if (!array_key_exists($index, $entries)) {
+            return back()->with('error', 'That postponement note no longer exists.');
+        }
+
+        unset($entries[$index]);
+        $surgeryCase->update(['postponements' => array_values($entries)]);
+
+        return back()->with('success', 'Postponement note removed.');
+    }
+
+    // -----------------------------------------------------------------------
     // POST /{unitView}/ortho/case/{surgeryCase}/referrals
     // The one write a nurse owns: ticking off pre-op referrals & investigations.
     // -----------------------------------------------------------------------
@@ -355,10 +595,14 @@ class OrthoController extends Controller
         $rules = [
             'arthroplasty_type' => ['required', Rule::in(SurgeryCase::TYPES)],
             'surgery_category'  => ['required', Rule::in(array_keys(SurgeryCase::CATEGORIES))],
+            'is_priority'       => 'nullable|boolean',
             'side'              => ['required', Rule::in(['left', 'right'])],
             'implant_detail'    => ['nullable', Rule::in(SurgeryCase::implantsFor((string) $type))],
-            'indication'        => 'nullable|string|max:255',
-            'clinic_no'         => 'nullable|string|max:50',
+            'indication'        => ['nullable', Rule::in(SurgeryCase::INDICATIONS)],
+            'indication_other'  => ['nullable', 'required_if:indication,Other', 'string', 'max:255'],
+            // Clinic number is mandatory when registering a new case; left editable
+            // (but not forced) on an existing case that may predate the requirement.
+            'clinic_no'         => $existing ? 'nullable|string|max:50' : 'required|string|max:50',
             'blood_group'       => ['nullable', Rule::in(SurgeryCase::BLOOD_GROUPS)],
             'comorbidities'     => 'nullable|array',
             'comorbidities.*'   => Rule::in(SurgeryCase::COMORBIDITIES),
@@ -394,14 +638,20 @@ class OrthoController extends Controller
             'name'            => 'required|string|max:255',
             'phn'             => 'nullable|string|max:20|unique:patients,phn',
             'dob'             => 'nullable|date|before:today',
-            'age'             => 'nullable|integer|min:0|max:150',
+            // Age is mandatory, but a DOB supplies it (the modal computes age from DOB).
+            'age'             => 'required_without:dob|integer|min:0|max:150',
             'gender'          => 'required|in:male,female,other',
             'nic'             => 'nullable|string|max:20|unique:patients,nic',
-            'mobile'          => 'nullable|string|max:20|unique:patients,mobile',
+            // Mobile is mandatory for an adult; an under-16 patient carries a guardian mobile instead.
+            'mobile'          => 'required_without:guardian_mobile|string|max:20|unique:patients,mobile',
             'guardian_nic'    => 'nullable|string|max:20',
             'guardian_mobile' => 'nullable|string|max:20',
             'address'         => 'required|string|max:1000',
+            'allergies'       => 'nullable|string|max:1000',
         ]);
+
+        // Allergies live in patient_allergies, not on the patient row — saved separately.
+        unset($data['allergies']);
 
         // Empty strings would collide on the unique indexes — store them as NULL.
         foreach (['phn', 'nic', 'mobile'] as $field) {
@@ -409,6 +659,37 @@ class OrthoController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Reconcile a patient's allergies against the comma-separated "allergies"
+     * field (used by both the New patient form and the case-edit page): add the
+     * ones now listed, drop the ones removed. Trimmed, de-duplicated, capped.
+     * For a freshly created patient this is simply an insert.
+     */
+    private function syncPatientAllergies(Request $request, Patient $patient): void
+    {
+        $allergens = collect(preg_split('/[,\n]+/', (string) $request->input('allergies', '')))
+            ->map(fn ($a) => trim($a))
+            ->filter()
+            ->unique(fn ($a) => mb_strtolower($a))
+            ->map(fn ($a) => mb_substr($a, 0, 255))
+            ->take(50)
+            ->values();
+
+        $keep = $allergens->map(fn ($a) => mb_strtolower($a));
+
+        // Drop allergies no longer listed (case-insensitive match).
+        foreach ($patient->allergies as $existing) {
+            if (!$keep->contains(mb_strtolower($existing->allergen))) {
+                $existing->delete();
+            }
+        }
+
+        // Add the newly listed ones.
+        $allergens->each(fn ($allergen) => $patient->allergies()->firstOrCreate([
+            'allergen' => $allergen,
+        ]));
     }
 
     /** An existing patient with the same NIC or mobile, if any. */
@@ -420,6 +701,18 @@ class OrthoController extends Controller
         $byNic = $nic ? Patient::where('nic', $nic)->first() : null;
 
         return $byNic ?? ($mobile ? Patient::where('mobile', $mobile)->first() : null);
+    }
+
+    /** The indication is a picked list value, or the free text typed for "Other". */
+    private function resolveIndication(array $data): ?string
+    {
+        $indication = $data['indication'] ?? null;
+
+        if ($indication === 'Other') {
+            return trim($data['indication_other'] ?? '') ?: 'Other';
+        }
+
+        return $indication ?: null;
     }
 
     /** Shape the referral checkboxes into {item: {done, date}}, dropping unticked items. */

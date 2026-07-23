@@ -16,8 +16,10 @@
                 <h5 class="fw-bold mb-0 text-white">{{ $viewTemplate->name }}</h5>
                 <p class="mb-0 small text-white" style="opacity:.82;">
                     <i class="bi bi-building me-1"></i>{{ $unit->name }}
-                    <span class="mx-2" style="opacity:.5;">·</span>
-                    <i class="bi bi-geo-alt me-1"></i>{{ $unit->institution->name }}
+                    <span class="banner-inst">
+                        <span class="mx-2" style="opacity:.5;">·</span>
+                        <i class="bi bi-geo-alt me-1"></i>{{ $unit->institution->name }}
+                    </span>
                 </p>
             </div>
         </div>
@@ -41,7 +43,7 @@
             @if($canEdit)
                 <button type="button" class="btn btn-sm fw-semibold" id="new-case-btn"
                         style="background:var(--c);color:white;border-radius:.5rem;">
-                    <i class="bi bi-plus-circle-fill me-1"></i>New surgery case
+                    <i class="bi bi-plus-circle-fill me-1"></i>New case
                 </button>
             @endif
         </div>
@@ -52,38 +54,45 @@
             </span>
             <input type="text" id="search-input" class="form-control border-start-0 ps-1"
                    placeholder="Search by reg no, patient name, NIC, PHN, mobile or clinic no…" autocomplete="off">
+            {{-- Phone-only: reveal the filter row --}}
+            <button type="button" class="btn filter-toggle-btn" id="filter-toggle-btn"
+                    aria-label="Filters" aria-expanded="false">
+                <i class="bi bi-sliders"></i>
+            </button>
         </div>
 
-        <div class="row g-2 filter-row">
-            <div class="col-6 col-sm-3">
-                <select id="filter-status" class="form-select form-select-sm">
-                    <option value="">All statuses</option>
-                    <option value="pending">Pending</option>
-                    <option value="done">Surgery done</option>
-                </select>
-            </div>
-            <div class="col-6 col-sm-3">
-                <select id="filter-cat" class="form-select form-select-sm">
-                    <option value="">All categories</option>
-                    @foreach(\App\Models\SurgeryCase::CATEGORIES as $value => $label)
-                        <option value="{{ $value }}">{{ $label }}</option>
-                    @endforeach
-                </select>
-            </div>
-            <div class="col-6 col-sm-3">
-                <select id="filter-side" class="form-select form-select-sm">
-                    <option value="">Any side</option>
-                    <option value="left">Left</option>
-                    <option value="right">Right</option>
-                </select>
-            </div>
-            <div class="col-6 col-sm-3">
-                <select id="filter-year" class="form-select form-select-sm">
-                    <option value="">All years</option>
-                    @foreach(range(date('Y'), date('Y') - 4) as $y)
-                        <option value="{{ $y }}">{{ $y }}</option>
-                    @endforeach
-                </select>
+        <div id="filters-wrap" class="filters-wrap">
+            <div class="row g-2 filter-row">
+                <div class="col-6 col-sm-3">
+                    <select id="filter-status" class="form-select form-select-sm">
+                        <option value="pending" selected>Pending</option>
+                        <option value="">All statuses</option>
+                        <option value="done">Surgery done</option>
+                    </select>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <select id="filter-cat" class="form-select form-select-sm">
+                        <option value="">All categories</option>
+                        @foreach(\App\Models\SurgeryCase::CATEGORIES as $value => $label)
+                            <option value="{{ $value }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <select id="filter-side" class="form-select form-select-sm">
+                        <option value="">Any side</option>
+                        <option value="left">Left</option>
+                        <option value="right">Right</option>
+                    </select>
+                </div>
+                <div class="col-6 col-sm-3">
+                    <select id="filter-year" class="form-select form-select-sm">
+                        <option value="">All years</option>
+                        @foreach(range(date('Y'), date('Y') - 4) as $y)
+                            <option value="{{ $y }}">{{ $y }}</option>
+                        @endforeach
+                    </select>
+                </div>
             </div>
         </div>
     </div>
@@ -180,6 +189,15 @@
             state.page = 1;
             fetchCases();
         });
+    });
+
+    // Phone-only: slide the filter row down / up under the search bar.
+    const filterToggle = document.getElementById('filter-toggle-btn');
+    const filtersWrap  = document.getElementById('filters-wrap');
+    filterToggle.addEventListener('click', function () {
+        const open = filtersWrap.classList.toggle('open');
+        filterToggle.classList.toggle('active', open);
+        filterToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
 
     // Filters — any change resets to page 1

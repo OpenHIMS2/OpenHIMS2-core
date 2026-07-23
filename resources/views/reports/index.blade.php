@@ -32,6 +32,36 @@
     text-transform: uppercase;
     color: #6c757d;
 }
+/* Unit scope bar */
+.unit-bar {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding: .55rem .85rem;
+    border: 1px solid #e9ecef;
+    border-left: 3px solid #e65100;
+    border-radius: .5rem;
+    background: #fff;
+    margin-bottom: 1.5rem;
+}
+/* Unit picker */
+.unit-choice {
+    display: flex;
+    align-items: center;
+    gap: .9rem;
+    width: 100%;
+    text-align: left;
+    padding: .9rem 1rem;
+    border: 1px solid #e9ecef;
+    border-radius: .75rem;
+    background: #fff;
+    transition: box-shadow .15s, border-color .15s, transform .12s;
+}
+.unit-choice:hover, .unit-choice:focus-visible {
+    box-shadow: 0 6px 24px rgba(0,0,0,.10);
+    border-color: #ffcc80;
+    transform: translateY(-2px);
+}
 /* Patient search modal */
 .patient-result-row {
     cursor: pointer;
@@ -74,78 +104,183 @@
         </div>
     </div>
 
-    {{-- ── Individual Reports ── --}}
-    <div class="mb-2">
-        <span class="section-label"><i class="bi bi-person-lines-fill me-1"></i>Individual Reports</span>
-    </div>
-    <div class="row g-3 mb-4">
-        {{-- Clinic Confirmation Letter --}}
-        <div class="col-md-4 col-sm-6">
-            <div class="report-card p-3 h-100" data-bs-toggle="modal" data-bs-target="#letterModal">
-                <div class="d-flex align-items-start gap-3">
-                    <div class="report-icon-box" style="background:#e3f2fd; color:#1565c0;">
-                        <i class="bi bi-envelope-paper-fill"></i>
-                    </div>
-                    <div>
-                        <div class="fw-semibold mb-1" style="font-size:.95rem;">Clinic Confirmation Letter</div>
-                        <div class="text-muted" style="font-size:.78rem;">Generates an official letter confirming a patient's registration and medical conditions at this clinic.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-        {{-- Placeholder for future reports --}}
-        <div class="col-md-4 col-sm-6">
-            <div class="report-card p-3 h-100 opacity-50" style="cursor:default;">
-                <div class="d-flex align-items-start gap-3">
-                    <div class="report-icon-box" style="background:#f3e5f5; color:#6a1b9a;">
-                        <i class="bi bi-file-medical-fill"></i>
-                    </div>
-                    <div>
-                        <div class="fw-semibold mb-1" style="font-size:.95rem;">Referral Letter <span class="badge bg-secondary ms-1" style="font-size:.65rem;">Coming Soon</span></div>
-                        <div class="text-muted" style="font-size:.78rem;">Generate a referral letter to another hospital or specialist.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    @if($units->isEmpty())
 
-    {{-- ── Aggregated Reports ── --}}
-    <div class="mb-2">
-        <span class="section-label"><i class="bi bi-bar-chart-fill me-1"></i>Aggregated Reports</span>
-    </div>
-    <div class="row g-3">
-        {{-- Monthly Clinic Report --}}
-        <div class="col-md-4 col-sm-6">
-            <div class="report-card p-3 h-100" data-bs-toggle="modal" data-bs-target="#monthlyReportModal">
-                <div class="d-flex align-items-start gap-3">
-                    <div class="report-icon-box" style="background:#e8f5e9; color:#2e7d32;">
-                        <i class="bi bi-calendar2-month-fill"></i>
+        {{-- ── No units assigned ── --}}
+        <div class="text-center py-5 px-3 border rounded-3 bg-white">
+            <div class="mb-3" style="font-size:2.2rem; color:#adb5bd;">
+                <i class="bi bi-building-slash"></i>
+            </div>
+            <div class="fw-semibold mb-1">No unit assigned to you</div>
+            <p class="text-muted mb-0" style="font-size:.87rem;">
+                Reports are generated for a unit. Ask an administrator to assign you to one.
+            </p>
+        </div>
+
+    @elseif(!$unit)
+
+        {{-- ── Unit selection ── --}}
+        <div class="mb-2">
+            <span class="section-label"><i class="bi bi-diagram-3-fill me-1"></i>Select a unit</span>
+        </div>
+        <p class="text-muted mb-3" style="font-size:.87rem;">
+            Reports are generated for one unit. Choose which of your units to report on.
+        </p>
+        <div class="row g-3">
+            @foreach($units as $u)
+                <div class="col-md-6">
+                    <a href="{{ route('reports.index', ['unit_id' => $u->id]) }}" class="unit-choice text-decoration-none text-reset">
+                        <div class="report-icon-box" style="background:#fff3e0; color:#e65100;">
+                            <i class="bi bi-hospital-fill"></i>
+                        </div>
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold" style="font-size:.95rem;">{{ $u->name }}</div>
+                            @if($u->institution)
+                                <div class="text-muted" style="font-size:.78rem;">{{ $u->institution->name }}</div>
+                            @endif
+                        </div>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </a>
+                </div>
+            @endforeach
+        </div>
+
+    @else
+
+        {{-- ── Reports, scoped to the selected unit ── --}}
+        <div class="unit-bar">
+            <i class="bi bi-hospital-fill" style="color:#e65100;"></i>
+            <div class="flex-grow-1">
+                <div class="fw-semibold" style="font-size:.9rem;">{{ $unit->name }}</div>
+                @if($unit->institution)
+                    <div class="text-muted" style="font-size:.75rem;">{{ $unit->institution->name }}</div>
+                @endif
+            </div>
+            @if($units->count() > 1)
+                <a href="{{ route('reports.index') }}" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-arrow-left-right me-1"></i>Change unit
+                </a>
+            @endif
+        </div>
+
+        @php $isOrtho = optional($unit->unitTemplate)->code === 'ORTHO'; @endphp
+
+        @if($isOrtho)
+
+            {{-- ══ Orthopaedic surgery register — its own report set ══ --}}
+            <div class="mb-2">
+                <span class="section-label"><i class="bi bi-clipboard2-pulse-fill me-1"></i>Register Reports</span>
+            </div>
+            <div class="row g-3">
+                {{-- Monthly Arthroplasty Report --}}
+                <div class="col-md-6">
+                    <div class="report-card p-3 h-100" data-bs-toggle="modal" data-bs-target="#orthoReportModal">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#ede7f6; color:#4527a0;">
+                                <i class="bi bi-calendar2-month-fill"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Monthly Arthroplasty Report</div>
+                                <div class="text-muted" style="font-size:.78rem;">Surgeries performed, new registrations, postponements and the waiting-list snapshot for a selected month — the format used for the joint-replacement register.</div>
+                            </div>
+                        </div>
                     </div>
-                    <div>
-                        <div class="fw-semibold mb-1" style="font-size:.95rem;">Monthly Clinic Report</div>
-                        <div class="text-muted" style="font-size:.78rem;">Attendance summary, visit breakdown by category, and daily statistics for a selected month.</div>
+                </div>
+                {{-- Placeholder --}}
+                <div class="col-md-6">
+                    <div class="report-card p-3 h-100 opacity-50" style="cursor:default;">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#fff3e0; color:#e65100;">
+                                <i class="bi bi-hourglass-split"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Waiting List Register <span class="badge bg-secondary ms-1" style="font-size:.65rem;">Coming Soon</span></div>
+                                <div class="text-muted" style="font-size:.78rem;">Printable full waiting list, ordered by priority and time on the list.</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-        {{-- Placeholder --}}
-        <div class="col-md-4 col-sm-6">
-            <div class="report-card p-3 h-100 opacity-50" style="cursor:default;">
-                <div class="d-flex align-items-start gap-3">
-                    <div class="report-icon-box" style="background:#fff3e0; color:#e65100;">
-                        <i class="bi bi-graph-up-arrow"></i>
+
+        @else
+
+            {{-- ── Individual Reports ── --}}
+            <div class="mb-2">
+                <span class="section-label"><i class="bi bi-person-lines-fill me-1"></i>Individual Reports</span>
+            </div>
+            <div class="row g-3 mb-4">
+                {{-- Clinic Confirmation Letter --}}
+                <div class="col-md-4 col-sm-6">
+                    <div class="report-card p-3 h-100" data-bs-toggle="modal" data-bs-target="#letterModal">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#e3f2fd; color:#1565c0;">
+                                <i class="bi bi-envelope-paper-fill"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Clinic Confirmation Letter</div>
+                                <div class="text-muted" style="font-size:.78rem;">Generates an official letter confirming a patient's registration and medical conditions at this clinic.</div>
+                            </div>
+                        </div>
                     </div>
-                    <div>
-                        <div class="fw-semibold mb-1" style="font-size:.95rem;">Disease Trend Report <span class="badge bg-secondary ms-1" style="font-size:.65rem;">Coming Soon</span></div>
-                        <div class="text-muted" style="font-size:.78rem;">Visualise trends in diagnoses and presenting complaints over time.</div>
+                </div>
+                {{-- Placeholder for future reports --}}
+                <div class="col-md-4 col-sm-6">
+                    <div class="report-card p-3 h-100 opacity-50" style="cursor:default;">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#f3e5f5; color:#6a1b9a;">
+                                <i class="bi bi-file-medical-fill"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Referral Letter <span class="badge bg-secondary ms-1" style="font-size:.65rem;">Coming Soon</span></div>
+                                <div class="text-muted" style="font-size:.78rem;">Generate a referral letter to another hospital or specialist.</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
+
+            {{-- ── Aggregated Reports ── --}}
+            <div class="mb-2">
+                <span class="section-label"><i class="bi bi-bar-chart-fill me-1"></i>Aggregated Reports</span>
+            </div>
+            <div class="row g-3">
+                {{-- Monthly Clinic Report --}}
+                <div class="col-md-4 col-sm-6">
+                    <div class="report-card p-3 h-100" data-bs-toggle="modal" data-bs-target="#monthlyReportModal">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#e8f5e9; color:#2e7d32;">
+                                <i class="bi bi-calendar2-month-fill"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Monthly Clinic Report</div>
+                                <div class="text-muted" style="font-size:.78rem;">Attendance summary, visit breakdown by category, and daily statistics for a selected month.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {{-- Placeholder --}}
+                <div class="col-md-4 col-sm-6">
+                    <div class="report-card p-3 h-100 opacity-50" style="cursor:default;">
+                        <div class="d-flex align-items-start gap-3">
+                            <div class="report-icon-box" style="background:#fff3e0; color:#e65100;">
+                                <i class="bi bi-graph-up-arrow"></i>
+                            </div>
+                            <div>
+                                <div class="fw-semibold mb-1" style="font-size:.95rem;">Disease Trend Report <span class="badge bg-secondary ms-1" style="font-size:.65rem;">Coming Soon</span></div>
+                                <div class="text-muted" style="font-size:.78rem;">Visualise trends in diagnoses and presenting complaints over time.</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        @endif
+
+    @endif
 </div>
 
 
+@if($unit && optional($unit->unitTemplate)->code !== 'ORTHO')
 {{-- ═══════════════════════════════════════════════════════════════════
      Clinic Confirmation Letter Modal
 ═══════════════════════════════════════════════════════════════════ --}}
@@ -207,6 +342,28 @@
                           action="{{ route('reports.clinic-confirmation-letter') }}"
                           target="_blank">
                         @csrf
+                        <input type="hidden" name="unit_id" value="{{ $unit->id }}">
+
+                        {{-- Issued by --}}
+                        <div class="card border-0 bg-light mb-3">
+                            <div class="card-body py-2">
+                                <div class="fw-semibold text-uppercase mb-2" style="font-size:.72rem; letter-spacing:.07em; color:#6c757d;">
+                                    <i class="bi bi-pen-fill me-1"></i>Issued By
+                                </div>
+                                <div class="d-flex flex-wrap gap-3" style="font-size:.85rem;">
+                                    <div>
+                                        <i class="bi bi-person-badge me-1 text-muted"></i>
+                                        {{ auth()->user()->designation ? auth()->user()->designation . ' ' : '' }}{{ auth()->user()->name }}
+                                    </div>
+                                    <div>
+                                        <i class="bi bi-hospital me-1 text-muted"></i>{{ $unit->name }}
+                                    </div>
+                                </div>
+                                <div class="text-muted mt-1" style="font-size:.75rem;">
+                                    This name and unit are printed on the letter and in the signature block.
+                                </div>
+                            </div>
+                        </div>
 
                         {{-- Demographics --}}
                         <div class="card border-0 bg-light mb-3">
@@ -305,8 +462,11 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <form action="{{ route('reports.monthly-clinic') }}" method="GET" target="_blank">
+                <input type="hidden" name="unit_id" value="{{ $unit->id }}">
                 <div class="modal-body">
-                    <p class="text-muted mb-3" style="font-size:.87rem;">Select the month and unit to generate the report.</p>
+                    <p class="text-muted mb-3" style="font-size:.87rem;">
+                        Select the month to report on for <span class="fw-semibold">{{ $unit->name }}</span>.
+                    </p>
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label form-label-sm mb-1">Month <span class="text-danger">*</span></label>
@@ -326,16 +486,6 @@
                                 @endforeach
                             </select>
                         </div>
-                        @if($units->isNotEmpty())
-                        <div class="col-12">
-                            <label class="form-label form-label-sm mb-1">Unit <span class="text-danger">*</span></label>
-                            <select name="unit_id" class="form-select form-select-sm" required>
-                                @foreach($units as $unit)
-                                    <option value="{{ $unit->id }}">{{ $unit->name }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        @endif
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -348,8 +498,65 @@
         </div>
     </div>
 </div>
+@endif
+
+
+@if($unit && optional($unit->unitTemplate)->code === 'ORTHO')
+{{-- ═══════════════════════════════════════════════════════════════════
+     Monthly Arthroplasty Report Modal (ORTHO register)
+═══════════════════════════════════════════════════════════════════ --}}
+<div class="modal fade" id="orthoReportModal" tabindex="-1">
+    <div class="modal-dialog modal-md">
+        <div class="modal-content">
+            <div class="modal-header" style="background:#ede7f6;">
+                <h6 class="modal-title fw-bold" style="color:#4527a0;">
+                    <i class="bi bi-calendar2-month-fill me-2"></i>Monthly Arthroplasty Report
+                </h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ route('reports.monthly-ortho') }}" method="GET" target="_blank">
+                <input type="hidden" name="unit_id" value="{{ $unit->id }}">
+                <div class="modal-body">
+                    <p class="text-muted mb-3" style="font-size:.87rem;">
+                        Select the month to report on for <span class="fw-semibold">{{ $unit->name }}</span>.
+                        The report covers surgeries performed, new registrations, postponements and
+                        the waiting list as it stood at month end.
+                    </p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label form-label-sm mb-1">Month <span class="text-danger">*</span></label>
+                            <select name="month" class="form-select form-select-sm" required>
+                                @foreach(range(1,12) as $m)
+                                    <option value="{{ $m }}" {{ $m == now()->month ? 'selected' : '' }}>
+                                        {{ date('F', mktime(0,0,0,$m,1)) }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label form-label-sm mb-1">Year <span class="text-danger">*</span></label>
+                            <select name="year" class="form-select form-select-sm" required>
+                                @foreach(range(now()->year, now()->year - 3) as $y)
+                                    <option value="{{ $y }}" {{ $y == now()->year ? 'selected' : '' }}>{{ $y }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn" style="background:#4527a0; color:#fff;">
+                        <i class="bi bi-printer-fill me-1"></i>Generate Report
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+@endif
 @endsection
 
+@if($unit && optional($unit->unitTemplate)->code !== 'ORTHO')
 @push('scripts')
 <script>
 // ── Patient search for Confirmation Letter ──────────────────────────────────
@@ -527,3 +734,4 @@ function escAttr(str) {
 }
 </script>
 @endpush
+@endif

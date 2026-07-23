@@ -39,6 +39,11 @@ class DemoSeeder extends Seeder
         $this->seedPatientsAndVisits($units, $unitViews, $users);
         $this->seedPharmacyData($unitViews, $users);
 
+        // Arthroplasty cases for the ORTHO register created above. The seeder
+        // finds the ORTHO unit, matches/creates its patients by NIC and uses the
+        // unit's assigned doctor as the case author.
+        $this->call(OrthoCaseSeeder::class);
+
         $this->command->info('Demo data seeded successfully.');
     }
 
@@ -50,6 +55,9 @@ class DemoSeeder extends Seeder
     {
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
 
+        // Ortho surgery cases point at patients and units, both truncated below —
+        // clear the cases first so a reset never leaves them orphaned.
+        DB::table('surgery_cases')->truncate();
         DB::table('pharmacy_restock_logs')->truncate();
         DB::table('prescription_dispensings')->truncate();
         DB::table('visit_drug_changes')->truncate();
@@ -68,6 +76,10 @@ class DemoSeeder extends Seeder
         DB::table('drug_name_defaults')->truncate();
         DB::table('drug_names')->truncate();
         DB::table('terminology_terms')->truncate();
+        // Truncate bypasses the model's deleting hook, so the codings of the
+        // drugs and terms above would survive them — and the next row to take a
+        // recycled id would silently inherit someone else's code.
+        DB::table('concept_mappings')->truncate();
         DB::table('users')->where('role', '!=', 'admin')->delete();
         DB::table('institutions')->truncate();
 
@@ -93,10 +105,11 @@ class DemoSeeder extends Seeder
         $institutions = compact('moh', 'cphd', 'thk', 'bha', 'wphd', 'csth');
 
         // --- Unit Templates ---
-        $gmcT = UnitTemplate::where('code', 'GMC')->first();
-        $dcT  = UnitTemplate::where('code', 'DC')->first();
-        $giT  = UnitTemplate::where('code', 'GI')->first();
-        $gpT  = UnitTemplate::where('code', 'GP')->first();
+        $gmcT   = UnitTemplate::where('code', 'GMC')->first();
+        $dcT    = UnitTemplate::where('code', 'DC')->first();
+        $giT    = UnitTemplate::where('code', 'GI')->first();
+        $gpT    = UnitTemplate::where('code', 'GP')->first();
+        $orthoT = UnitTemplate::where('code', 'ORTHO')->first();
 
         // --- View Templates ---
         $vtGmcDoc  = ViewTemplate::where('code', 'gmc-doctor')->first();
@@ -111,27 +124,30 @@ class DemoSeeder extends Seeder
         $vtGpDoc   = ViewTemplate::where('code', 'gp-doctor')->first();
         $vtGpPhar  = ViewTemplate::where('code', 'gp-pharmacist')->first();
         $vtGpClk   = ViewTemplate::where('code', 'gp-clerk')->first();
+        $vtOrthoDoc = ViewTemplate::where('code', 'ortho-doctor')->first();
+        $vtOrthoNrs = ViewTemplate::where('code', 'ortho-nurse')->first();
 
         // --- Units: Teaching Hospital Kandy ---
-        $thkGmc = Unit::create(['name' => 'GMC Ward A',             'unit_number' => 1, 'institution_id' => $thk->id, 'unit_template_id' => $gmcT->id]);
+        $thkGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $thk->id, 'unit_template_id' => $gmcT->id]);
         $thkDc  = Unit::create(['name' => 'Dental Clinic',          'unit_number' => 2, 'institution_id' => $thk->id, 'unit_template_id' => $dcT->id]);
         $thkGi  = Unit::create(['name' => 'General Inward Ward B',  'unit_number' => 3, 'institution_id' => $thk->id, 'unit_template_id' => $giT->id]);
-        $thkGp  = Unit::create(['name' => 'General Practice OPD',   'unit_number' => 4, 'institution_id' => $thk->id, 'unit_template_id' => $gpT->id]);
+        $thkGp  = Unit::create(['name' => 'General Pharmacy OPD',   'unit_number' => 4, 'institution_id' => $thk->id, 'unit_template_id' => $gpT->id]);
+        $thkOrtho = Unit::create(['name' => 'Orthopedic Clinic - surgery register', 'unit_number' => 5, 'institution_id' => $thk->id, 'unit_template_id' => $orthoT->id]);
 
         // --- Units: Base Hospital Akurana ---
         $bhaGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $bha->id, 'unit_template_id' => $gmcT->id]);
         $bhaGp  = Unit::create(['name' => 'General Pharmacy OPD',   'unit_number' => 2, 'institution_id' => $bha->id, 'unit_template_id' => $gpT->id]);
 
         // --- Units: Colombo South Teaching Hospital ---
-        $csthGmc = Unit::create(['name' => 'General Medicine Ward', 'unit_number' => 1, 'institution_id' => $csth->id, 'unit_template_id' => $gmcT->id]);
-        $csthGp  = Unit::create(['name' => 'General Practice',      'unit_number' => 2, 'institution_id' => $csth->id, 'unit_template_id' => $gpT->id]);
+        $csthGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $csth->id, 'unit_template_id' => $gmcT->id]);
+        $csthGp  = Unit::create(['name' => 'General Pharmacy',      'unit_number' => 2, 'institution_id' => $csth->id, 'unit_template_id' => $gpT->id]);
 
-        $units = compact('thkGmc', 'thkDc', 'thkGi', 'thkGp', 'bhaGmc', 'bhaGp', 'csthGmc', 'csthGp');
+        $units = compact('thkGmc', 'thkDc', 'thkGi', 'thkGp', 'thkOrtho', 'bhaGmc', 'bhaGp', 'csthGmc', 'csthGp');
 
-        // --- Unit Views: THK GMC Ward A ---
-        $vThkGmcDoc = UnitView::create(['name' => 'GMC Ward A – Doctor',  'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcDoc->id]);
-        $vThkGmcClk = UnitView::create(['name' => 'GMC Ward A – Clerk',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcClk->id]);
-        $vThkGmcNrs = UnitView::create(['name' => 'GMC Ward A – Nurse',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcNrs->id]);
+        // --- Unit Views: THK General Medical Clinic ---
+        $vThkGmcDoc = UnitView::create(['name' => 'General Medical Clinic – Doctor',  'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcDoc->id]);
+        $vThkGmcClk = UnitView::create(['name' => 'General Medical Clinic – Clerk',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcClk->id]);
+        $vThkGmcNrs = UnitView::create(['name' => 'General Medical Clinic – Nurse',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcNrs->id]);
 
         // --- Unit Views: THK Dental Clinic ---
         $vThkDcDoc  = UnitView::create(['name' => 'Dental Clinic – Doctor', 'unit_id' => $thkDc->id, 'view_template_id' => $vtDcDoc->id]);
@@ -143,10 +159,14 @@ class DemoSeeder extends Seeder
         $vThkGiClk  = UnitView::create(['name' => 'General Inward – Clerk',  'unit_id' => $thkGi->id, 'view_template_id' => $vtGiClk->id]);
         $vThkGiNrs  = UnitView::create(['name' => 'General Inward – Nurse',  'unit_id' => $thkGi->id, 'view_template_id' => $vtGiNrs->id]);
 
-        // --- Unit Views: THK General Practice OPD ---
+        // --- Unit Views: THK General Pharmacy OPD ---
         $vThkGpDoc  = UnitView::create(['name' => 'GP OPD – Doctor',      'unit_id' => $thkGp->id, 'view_template_id' => $vtGpDoc->id]);
         $vThkGpPhar = UnitView::create(['name' => 'GP OPD – Pharmacist',  'unit_id' => $thkGp->id, 'view_template_id' => $vtGpPhar->id]);
         $vThkGpClk  = UnitView::create(['name' => 'GP OPD – Clerk',       'unit_id' => $thkGp->id, 'view_template_id' => $vtGpClk->id]);
+
+        // --- Unit Views: THK Orthopedic surgery register ---
+        $vThkOrthoDoc = UnitView::create(['name' => 'Ortho Register – Doctor', 'unit_id' => $thkOrtho->id, 'view_template_id' => $vtOrthoDoc->id]);
+        $vThkOrthoNrs = UnitView::create(['name' => 'Ortho Register – Nurse',  'unit_id' => $thkOrtho->id, 'view_template_id' => $vtOrthoNrs->id]);
 
         // --- Unit Views: BHA ---
         $vBhaGmcDoc  = UnitView::create(['name' => 'General Medical Clinic – Doctor',     'unit_id' => $bhaGmc->id, 'view_template_id' => $vtGmcDoc->id]);
@@ -156,17 +176,18 @@ class DemoSeeder extends Seeder
         $vBhaGpClk   = UnitView::create(['name' => 'General Pharmacy OPD – Clerk',        'unit_id' => $bhaGp->id,  'view_template_id' => $vtGpClk->id]);
 
         // --- Unit Views: CSTH ---
-        $vCsthGmcDoc  = UnitView::create(['name' => 'General Medicine Ward – Doctor',   'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcDoc->id]);
-        $vCsthGmcClk  = UnitView::create(['name' => 'General Medicine Ward – Clerk',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcClk->id]);
-        $vCsthGmcNrs  = UnitView::create(['name' => 'General Medicine Ward – Nurse',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcNrs->id]);
-        $vCsthGpPhar  = UnitView::create(['name' => 'General Practice – Pharmacist',    'unit_id' => $csthGp->id,  'view_template_id' => $vtGpPhar->id]);
-        $vCsthGpClk   = UnitView::create(['name' => 'General Practice – Clerk',         'unit_id' => $csthGp->id,  'view_template_id' => $vtGpClk->id]);
+        $vCsthGmcDoc  = UnitView::create(['name' => 'General Medical Clinic – Doctor',   'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcDoc->id]);
+        $vCsthGmcClk  = UnitView::create(['name' => 'General Medical Clinic – Clerk',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcClk->id]);
+        $vCsthGmcNrs  = UnitView::create(['name' => 'General Medical Clinic – Nurse',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcNrs->id]);
+        $vCsthGpPhar  = UnitView::create(['name' => 'General Pharmacy – Pharmacist',    'unit_id' => $csthGp->id,  'view_template_id' => $vtGpPhar->id]);
+        $vCsthGpClk   = UnitView::create(['name' => 'General Pharmacy – Clerk',         'unit_id' => $csthGp->id,  'view_template_id' => $vtGpClk->id]);
 
         $unitViews = compact(
             'vThkGmcDoc', 'vThkGmcClk', 'vThkGmcNrs',
             'vThkDcDoc',  'vThkDcClk',  'vThkDcNrs',
             'vThkGiDoc',  'vThkGiClk',  'vThkGiNrs',
             'vThkGpDoc',  'vThkGpPhar', 'vThkGpClk',
+            'vThkOrthoDoc', 'vThkOrthoNrs',
             'vBhaGmcDoc', 'vBhaGmcClk', 'vBhaGmcNrs',
             'vBhaGpPhar', 'vBhaGpClk',
             'vCsthGmcDoc','vCsthGmcClk','vCsthGmcNrs',
@@ -191,7 +212,7 @@ class DemoSeeder extends Seeder
         $users = [];
 
         $defs = [
-            // St. George's – GMC Ward A
+            // St. George's – General Medical Clinic
             ['key' => 'thkGmcDoc', 'name' => 'Dr. Sarah Mitchell',    'email' => 'sarah.mitchell@stgeorges.nhs',  'gender' => 'female', 'designation' => 'Senior Registrar',      'specialty' => 'General Medicine',  'qualification' => 'MBChB, MD (Medicine)', 'reg' => 'GMC-112345', 'inst' => $thk,  'unit' => 'thkGmc', 'view' => 'vThkGmcDoc'],
             ['key' => 'thkGmcClk', 'name' => 'Mr. James Harrison',    'email' => 'james.harrison@stgeorges.nhs',  'gender' => 'male',   'designation' => 'Medical Records Officer', 'specialty' => null,                'qualification' => null,                   'reg' => null,         'inst' => $thk,  'unit' => 'thkGmc', 'view' => 'vThkGmcClk'],
             ['key' => 'thkGmcNrs', 'name' => 'Nurse Emily Clarke',    'email' => 'emily.clarke@stgeorges.nhs',    'gender' => 'female', 'designation' => 'Staff Nurse',            'specialty' => null,                'qualification' => 'BSc Nursing',          'reg' => null,         'inst' => $thk,  'unit' => 'thkGmc', 'view' => 'vThkGmcNrs'],
@@ -200,9 +221,12 @@ class DemoSeeder extends Seeder
             ['key' => 'thkDcClk',  'name' => 'Ms. Laura Thompson',    'email' => 'laura.thompson@stgeorges.nhs',  'gender' => 'female', 'designation' => 'Clinic Clerk',           'specialty' => null,                'qualification' => null,                   'reg' => null,         'inst' => $thk,  'unit' => 'thkDc',  'view' => 'vThkDcClk'],
             ['key' => 'thkDcNrs',  'name' => 'Nurse Patricia White',  'email' => 'patricia.white@stgeorges.nhs',  'gender' => 'female', 'designation' => 'Staff Nurse',            'specialty' => null,                'qualification' => 'BSc Nursing',          'reg' => null,         'inst' => $thk,  'unit' => 'thkDc',  'view' => 'vThkDcNrs'],
             // St. George's – GP OPD
-            ['key' => 'thkGpDoc',  'name' => 'Dr. Michael Roberts',   'email' => 'michael.roberts@stgeorges.nhs', 'gender' => 'male',   'designation' => 'General Practitioner',   'specialty' => 'General Practice',  'qualification' => 'MBChB, MRCGP',         'reg' => 'GMC-334567', 'inst' => $thk,  'unit' => 'thkGp',  'view' => 'vThkGpDoc'],
+            ['key' => 'thkGpDoc',  'name' => 'Dr. Michael Roberts',   'email' => 'michael.roberts@stgeorges.nhs', 'gender' => 'male',   'designation' => 'Medical Officer',        'specialty' => 'General Medicine',  'qualification' => 'MBChB, MRCGP',         'reg' => 'GMC-334567', 'inst' => $thk,  'unit' => 'thkGp',  'view' => 'vThkGpDoc'],
             ['key' => 'thkGpPhar', 'name' => 'Mr. David Collins',     'email' => 'david.collins@stgeorges.nhs',   'gender' => 'male',   'designation' => 'Pharmacist',             'specialty' => null,                'qualification' => 'MPharm',               'reg' => null,         'inst' => $thk,  'unit' => 'thkGp',  'view' => 'vThkGpPhar'],
             ['key' => 'thkGpClk',  'name' => 'Ms. Jennifer Baker',    'email' => 'jennifer.baker@stgeorges.nhs',  'gender' => 'female', 'designation' => 'OPD Clerk',              'specialty' => null,                'qualification' => null,                   'reg' => null,         'inst' => $thk,  'unit' => 'thkGp',  'view' => 'vThkGpClk'],
+            // St. George's – Orthopedic surgery register
+            ['key' => 'thkOrthoDoc', 'name' => 'Dr. Charles Bennett', 'email' => 'charles.bennett@stgeorges.nhs', 'gender' => 'male',   'designation' => 'Consultant Orthopaedic Surgeon', 'specialty' => 'Orthopaedic Surgery', 'qualification' => 'MBChB, FRCS (Orth)', 'reg' => 'GMC-667890', 'inst' => $thk, 'unit' => 'thkOrtho', 'view' => 'vThkOrthoDoc'],
+            ['key' => 'thkOrthoNrs', 'name' => 'Nurse Olivia Reed',   'email' => 'olivia.reed@stgeorges.nhs',     'gender' => 'female', 'designation' => 'Theatre Nurse',          'specialty' => null,                'qualification' => 'BSc Nursing',          'reg' => null,         'inst' => $thk,  'unit' => 'thkOrtho','view' => 'vThkOrthoNrs'],
             // Riverside Community Hospital
             ['key' => 'bhaGmcDoc', 'name' => 'Dr. William Turner',    'email' => 'william.turner@riverside.nhs',  'gender' => 'male',   'designation' => 'Medical Officer',        'specialty' => 'General Medicine',  'qualification' => 'MBChB',                'reg' => 'GMC-445678', 'inst' => $bha,  'unit' => 'bhaGmc', 'view' => 'vBhaGmcDoc'],
             ['key' => 'bhaGmcNrs', 'name' => 'Nurse Catherine Evans', 'email' => 'catherine.evans@riverside.nhs', 'gender' => 'female', 'designation' => 'Staff Nurse',            'specialty' => null,                'qualification' => 'BSc Nursing',          'reg' => null,         'inst' => $bha,  'unit' => 'bhaGmc', 'view' => 'vBhaGmcNrs'],
@@ -231,7 +255,35 @@ class DemoSeeder extends Seeder
             $users[$d['key']] = $user;
         }
 
-        $this->command->info('Users created and assigned.');
+        // --- Unit administrators ---
+        // A unit admin manages the clinical staff inside their own units (their
+        // user_units), so they get unit assignments but no clinical view. Each
+        // one is scoped to the units of a single institution.
+        $unitAdminDefs = [
+            ['key' => 'thkUnitAdmin',  'name' => 'Dr. Angela Foster', 'email' => 'angela.foster@stgeorges.nhs', 'gender' => 'female', 'designation' => 'Unit Administrator', 'inst' => $thk,  'units' => ['thkGmc', 'thkDc', 'thkGi', 'thkGp', 'thkOrtho']],
+            ['key' => 'bhaUnitAdmin',  'name' => 'Mr. Nigel Brooks',  'email' => 'nigel.brooks@riverside.nhs',  'gender' => 'male',   'designation' => 'Unit Administrator', 'inst' => $bha,  'units' => ['bhaGmc', 'bhaGp']],
+            ['key' => 'csthUnitAdmin', 'name' => 'Ms. Rachel Green',  'email' => 'rachel.green@westfield.nhs',   'gender' => 'female', 'designation' => 'Unit Administrator', 'inst' => $csth, 'units' => ['csthGmc', 'csthGp']],
+        ];
+
+        foreach ($unitAdminDefs as $d) {
+            $user = User::create([
+                'name'           => $d['name'],
+                'email'          => $d['email'],
+                'password'       => Hash::make('password'),
+                'role'           => 'unit_admin',
+                'institution_id' => $d['inst']->id,
+                'gender'         => $d['gender'],
+                'designation'    => $d['designation'],
+            ]);
+
+            foreach ($d['units'] as $u) {
+                $user->units()->attach($units[$u]->id);
+            }
+
+            $users[$d['key']] = $user;
+        }
+
+        $this->command->info('Users created and assigned (' . count($defs) . ' clinical, ' . count($unitAdminDefs) . ' unit admins).');
 
         return $users;
     }
@@ -326,16 +378,12 @@ class DemoSeeder extends Seeder
 
     private function seedTerminology(): void
     {
+        // Only the free-text boxes are listed here. Every box that carries a code
+        // system — complaints, history, diagnoses, findings, investigations —
+        // is filled by its own seeder (called at the end of this method), coded.
+        // Repeating those terms here would replace coded terms with uncoded
+        // copies, which is how a coded system quietly stops being one.
         $terms = [
-            'presenting_complaints' => [
-                'Headache', 'Chest pain', 'Shortness of breath', 'Fever', 'Cough',
-                'Abdominal pain', 'Dizziness', 'Weakness', 'Fatigue', 'Back pain',
-                'Joint pain', 'Leg swelling', 'Palpitations', 'Nausea', 'Vomiting',
-                'Diarrhoea', 'Constipation', 'Dysuria', 'Haematuria', 'Weight loss',
-                'Weight gain', 'Loss of appetite', 'Blurred vision', 'Difficulty swallowing',
-                'Skin rash', 'Numbness', 'Tingling', 'Syncope', 'Polyuria', 'Polydipsia',
-                'Ear pain', 'Nasal congestion', 'Tremor', 'Insomnia', 'Toothache',
-            ],
             'complaint_durations' => [
                 '1 day', '2 days', '3 days', '4 days', '5 days', '6 days',
                 '1 week', '2 weeks', '3 weeks',
@@ -343,48 +391,12 @@ class DemoSeeder extends Seeder
                 '1 year', '2 years', 'More than 2 years',
                 'Since childhood', 'Worsening over time', 'Intermittent',
             ],
-            'past_medical_history' => [
-                'Diabetes Mellitus Type 2', 'Hypertension', 'Ischemic Heart Disease',
-                'Dyslipidaemia', 'Asthma', 'COPD', 'Chronic Kidney Disease',
-                'Hypothyroidism', 'Hyperthyroidism', 'Epilepsy', 'Stroke',
-                'Atrial Fibrillation', 'Heart Failure', 'Rheumatoid Arthritis',
-                'Osteoporosis', 'Gout', 'Peptic Ulcer Disease', 'GORD',
-                'Liver Cirrhosis', 'Chronic Hepatitis B', 'Chronic Hepatitis C',
-                'Tuberculosis', 'Depression', 'Anxiety', 'Anaemia',
-                'Thalassaemia', 'Dengue', 'Malaria', 'Cancer (specify)',
-                'Parkinson\'s Disease', 'Bipolar Disorder',
-            ],
-            'past_surgical_history' => [
-                'Appendicectomy', 'Cholecystectomy', 'Hernia Repair', 'CABG',
-                'Valve Replacement', 'Hip Replacement', 'Knee Replacement',
-                'Hysterectomy', 'Caesarean Section', 'Tonsillectomy', 'Thyroidectomy',
-                'Mastectomy', 'Prostatectomy', 'Splenectomy', 'Colostomy',
-                'Cataract Surgery', 'PTCA with Stenting', 'Laparotomy', 'Dental Extraction',
-            ],
             'social_history' => [
                 'Non-smoker', 'Current smoker', 'Ex-smoker',
                 'Social alcohol use', 'Regular alcohol use', 'Non-alcoholic',
                 'Betel chewing', 'Independent ADLs', 'Dependent for ADLs',
                 'Lives alone', 'Lives with family', 'Farmer',
                 'Office worker', 'Manual labourer', 'Retired',
-            ],
-            'menstrual_history' => [
-                'Regular cycles', 'Irregular cycles', 'Oligomenorrhoea', 'Amenorrhoea',
-                'Dysmenorrhoea', 'Menorrhagia', 'Post-menopausal', 'Pre-menopausal',
-                'LMP normal', 'Peri-menopausal',
-            ],
-            'investigations' => [
-                'Full Blood Count', 'Serum Creatinine', 'eGFR', 'Blood Urea',
-                'Serum Electrolytes', 'Fasting Blood Sugar', 'HbA1c', 'Lipid Profile',
-                'Liver Function Tests', 'TSH', 'FT4', 'ECG', 'Chest X-ray',
-                'Echocardiogram', 'Urine Full Report', 'Urine Culture',
-                'Urine Protein/Creatinine Ratio', 'Stool Full Report',
-                'Peripheral Blood Film', 'Serum Uric Acid', 'Serum Calcium',
-                'Serum Phosphate', 'Serum Albumin', 'CRP', 'ESR',
-                'Prothrombin Time / INR', 'Blood Culture', 'D-dimer',
-                'HBsAg', 'Anti-HCV', 'Serum Vitamin B12', 'Serum Folate',
-                'Renal Ultrasound', 'Abdominal Ultrasound', 'CT Abdomen',
-                'MRI Brain', 'Fasting Lipid Profile', 'Random Blood Sugar',
             ],
             'diabetes_instructions' => [
                 'Follow diabetic diet — avoid simple sugars',
@@ -436,76 +448,6 @@ class DemoSeeder extends Seeder
                 'Smoking cessation strongly advised',
                 'Return immediately if breathless or severe pain',
             ],
-            'differential_diagnosis' => [
-                'Diabetes Mellitus Type 2', 'Hypertension', 'Ischemic Heart Disease',
-                'Heart Failure', 'COPD', 'Asthma', 'Pneumonia', 'Pulmonary Embolism',
-                'Pleural Effusion', 'Acute Coronary Syndrome', 'Stroke', 'TIA',
-                'Urinary Tract Infection', 'Pyelonephritis', 'Chronic Kidney Disease',
-                'Nephrotic Syndrome', 'Peptic Ulcer', 'GORD', 'Acute Pancreatitis',
-                'Hepatitis', 'Liver Cirrhosis', 'Anaemia', 'Thyroid Disease',
-                'Gout', 'Rheumatoid Arthritis', 'SLE', 'Epilepsy', 'Migraine',
-                'Depression', 'Anxiety', 'Cellulitis', 'DVT', 'Dental Caries', 'Periodontitis',
-            ],
-            'working_diagnosis' => [
-                'Diabetes Mellitus Type 2 – Poor Glycaemic Control',
-                'Diabetes Mellitus Type 2 – Well Controlled',
-                'Hypertension – Uncontrolled',
-                'Hypertension – Controlled',
-                'Ischemic Heart Disease – Stable',
-                'Heart Failure – NYHA Class II',
-                'COPD – Stable',
-                'Asthma – Moderate Persistent',
-                'Community Acquired Pneumonia',
-                'Urinary Tract Infection – Lower',
-                'Pyelonephritis',
-                'Chronic Kidney Disease – Stage 3',
-                'Gout – Acute Attack',
-                'Anaemia – Iron Deficiency',
-                'Hypothyroidism',
-                'Dyslipidaemia',
-                'Dental Caries',
-                'Acute Periodontitis',
-            ],
-            'general_looking' => [
-                'Well-looking', 'Well-nourished', 'Ill-looking', 'Mildly unwell',
-                'Moderately unwell', 'Severely unwell', 'Pale', 'Icteric', 'Cyanosed',
-                'Oedematous', 'Dehydrated', 'Febrile', 'Afebrile',
-                'Alert and conscious', 'Confused', 'In no distress',
-                'In mild distress', 'In moderate distress',
-            ],
-            'cardiology_findings' => [
-                'Normal S1 S2 heard', 'No murmurs', 'Regular rhythm', 'Irregular rhythm',
-                'Apex beat not displaced', 'Apex beat displaced laterally',
-                'No raised JVP', 'Raised JVP', 'Muffled heart sounds',
-                'Systolic murmur grade II', 'Systolic murmur grade III',
-                'Pansystolic murmur at apex', 'Ejection systolic murmur',
-            ],
-            'respiratory_findings' => [
-                'Clear air entry bilaterally', 'Reduced air entry left base',
-                'Reduced air entry right base', 'Bilateral basal crepitations',
-                'Bilateral wheeze', 'Dullness to percussion at left base',
-                'Dullness to percussion at right base', 'No added sounds',
-                'Tachypnoeic at rest', 'Good air entry bilaterally', 'Rhonchi bilaterally',
-            ],
-            'abdominal_findings' => [
-                'Soft and non-tender', 'Mild epigastric tenderness',
-                'Right iliac fossa tenderness', 'Hepatomegaly – 2 cm below costal margin',
-                'Splenomegaly – 3 cm below costal margin', 'No organomegaly',
-                'Ascites present', 'No ascites', 'Renal angle tenderness on right',
-                'Bowel sounds normal', 'Distended abdomen', 'Guarding present',
-            ],
-            'neurological_findings' => [
-                'Alert and oriented', 'GCS 15/15', 'Normal power all four limbs',
-                'Normal tone', 'Normal reflexes', 'No focal neurological deficits',
-                'Confused – GCS 14/15', 'Mild weakness right upper limb',
-                'Ataxic gait', 'Tremor present', 'Sensory loss in feet bilaterally',
-            ],
-            'dermatological_findings' => [
-                'No rash', 'No skin lesions', 'Dry skin', 'Oedema of feet',
-                'Pitting oedema bilateral ankles', 'Erythema present',
-                'Petechiae noted', 'Cellulitis right leg', 'Normal skin',
-                'Pallor of palmar creases', 'Jaundice noted', 'Gum inflammation',
-            ],
         ];
 
         $rows = [];
@@ -519,7 +461,17 @@ class DemoSeeder extends Seeder
             DB::table('terminology_terms')->insert($chunk);
         }
 
-        $this->command->info('Terminology terms created (' . count($rows) . ' terms).');
+        $this->call([
+            PresentingComplaintSeeder::class,
+            PastMedicalHistorySeeder::class,
+            PastSurgicalHistorySeeder::class,
+            MenstrualHistorySeeder::class,
+            DiagnosisSeeder::class,
+            ExaminationFindingSeeder::class,
+            InvestigationSeeder::class,
+        ]);
+
+        $this->command->info('Free-text terminology terms created (' . count($rows) . ' terms).');
     }
 
     // -------------------------------------------------------------------------
@@ -528,7 +480,7 @@ class DemoSeeder extends Seeder
 
     private function seedPatientsAndVisits(array $units, array $unitViews, array $users): void
     {
-        $unit    = $units['thkGmc'];     // Teaching Hospital Kandy – GMC Ward A
+        $unit    = $units['thkGmc'];     // Teaching Hospital Kandy – General Medical Clinic
         $doctor  = $users['thkGmcDoc'];
         $clerk   = $users['thkGmcClk'];
         $nurse   = $users['thkGmcNrs'];
@@ -574,7 +526,7 @@ class DemoSeeder extends Seeder
                 'phn'    => 'PHN003',
                 'address'=> '32 Oak Lane, Milltown',
                 'allergies' => [],
-                'pmh'    => ['Diabetes Mellitus Type 2', 'Ischemic Heart Disease', 'Dyslipidaemia'],
+                'pmh'    => ['Diabetes Mellitus Type 2', 'Ischaemic Heart Disease', 'Dyslipidaemia'],
                 'drugs'  => [
                     ['name' => 'Metformin',    'type' => 'Oral', 'dose' => '500', 'unit' => 'mg',  'frequency' => 'bd',   'duration' => '30 days'],
                     ['name' => 'Aspirin',      'type' => 'Oral', 'dose' => '75',  'unit' => 'mg',  'frequency' => 'mane', 'duration' => '30 days'],
@@ -591,7 +543,7 @@ class DemoSeeder extends Seeder
                 'phn'    => 'PHN004',
                 'address'=> '5 Maple Close, Eastfield',
                 'allergies' => ['Aspirin', 'Ibuprofen'],
-                'pmh'    => ['Asthma', 'Hypothyroidism'],
+                'pmh'    => ['Bronchial Asthma', 'Hypothyroidism'],
                 'drugs'  => [
                     ['name' => 'Salbutamol',     'type' => 'MDI',  'dose' => '100', 'unit' => 'mcg', 'frequency' => 'SOS',  'duration' => null],
                     ['name' => 'Beclomethasone', 'type' => 'MDI',  'dose' => '200', 'unit' => 'mcg', 'frequency' => 'bd',   'duration' => '30 days'],
@@ -691,7 +643,7 @@ class DemoSeeder extends Seeder
                     'complaint_durations'   => ['1 month'],
                     'past_medical_history'  => $pd['pmh'],
                     'social_history'        => ['Non-smoker', 'Lives with family'],
-                    'general_looking'       => ['Well-looking', 'Afebrile'],
+                    'general_looking'       => ['Well looking', 'Alert and oriented'],
                     'management_instruction'=> ['Review in 1 month', 'Medication compliance is important'],
                 ]);
 
@@ -730,10 +682,10 @@ class DemoSeeder extends Seeder
                     'complaint_durations'   => [$vi === 0 ? '6 months' : '1 month'],
                     'past_medical_history'  => $pd['pmh'],
                     'social_history'        => ['Non-smoker', 'Lives with family'],
-                    'general_looking'       => ['Well-looking', 'Afebrile'],
-                    'cardiology_findings'   => ['Normal S1 S2 heard', 'No murmurs', 'Regular rhythm'],
-                    'respiratory_findings'  => ['Clear air entry bilaterally'],
-                    'abdominal_findings'    => ['Soft and non-tender', 'No organomegaly'],
+                    'general_looking'       => ['Well looking', 'Alert and oriented'],
+                    'cardiology_findings'   => ['Normal S1 S2, no murmurs', 'Apex beat not displaced'],
+                    'respiratory_findings'  => ['Chest clear'],
+                    'abdominal_findings'    => ['Soft, non-tender abdomen', 'No organomegaly'],
                     'management_instruction'=> ['Review in 1 month', 'Medication compliance is important'],
                 ]);
 
@@ -781,7 +733,7 @@ class DemoSeeder extends Seeder
             }
         }
 
-        $this->command->info('5 patients with 5 OPD + 5 clinic visits each created (THK GMC Ward A).');
+        $this->command->info('5 patients with 5 OPD + 5 clinic visits each created (THK General Medical Clinic).');
     }
 
     // -------------------------------------------------------------------------

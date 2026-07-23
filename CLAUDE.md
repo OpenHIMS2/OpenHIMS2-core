@@ -97,6 +97,43 @@ All CSS/JS served from **local files** in `public/vendor/bootstrap/` and `public
 
 Admin creates *instances* of these: institutions → units → unit_views → assign to users.
 
+**Coded terminology (~380 coded terms):** every box bound to a code system is seeded by a
+subclass of `CodedTerminologySeeder`, which refuses to write a code into a box bound to a
+different system and seeds a term uncoded rather than invent a code for it. `DemoSeeder`
+calls these seeders instead of listing those terms itself — otherwise a demo reset would
+replace coded terms with uncoded copies.
+
+| Box | System | Seeder |
+|-----|--------|--------|
+| Presenting Complaints | ICD-10-CM | `PresentingComplaintSeeder` |
+| Past Medical History | ICD-10-CM | `PastMedicalHistorySeeder` |
+| Working + Differential Diagnosis | ICD-10-CM | `DiagnosisSeeder` (one list, both boxes) |
+| Menstrual History | ICD-10-CM | `MenstrualHistorySeeder` |
+| Past Surgical History | **ICD-9-CM procedures** | `PastSurgicalHistorySeeder` |
+| Investigations | **LOINC** | `InvestigationSeeder` |
+| 6 examination findings boxes | ICD-10-CM | `ExaminationFindingSeeder` |
+
+The term is clinic wording, the mapping display is the official name — "Fits" is stored under
+R56.9 *Unspecified convulsions*. Codes match what the box records: a complaint is a symptom
+(fever is R50.9, never A90 Dengue), a diagnosis is a disease, an investigation is a question
+(LOINC, not ICD).
+
+**Why the odd systems.** ICD-10-CM has no procedure codes — its nearest offer is a status code
+("acquired absence of gallbladder"), which records the aftermath and loses the operation. ICD-10-PCS
+has no free lookup service and its codes fix the operative approach and device, which a history
+line ("Appendicectomy, 2015") does not know; ICD-9-CM Volume 3 is published, freely searchable,
+and sits at exactly the granularity a history is written at.
+
+**Uncoded is a real state, and ~110 terms are in it.** ICD-10-CM classifies disease: it codes
+abnormality and is silent on normality, so "Hepatomegaly" is R16.0 while "Soft, non-tender abdomen"
+stays uncoded. Findings whose only ICD-10-CM home is a wastebasket code (crepitations, reduced air
+entry and a dull percussion note all collapse into R09.89) are left uncoded too — exporting three
+different findings under one code meaning "something respiratory" looks like meaning and carries
+none. SNOMED CT is where physical findings belong; when it is licensed here the boxes can be
+rebound without touching the terms.
+
+Every code was verified against the NLM Clinical Table Search Service before being written down.
+
 ### Ortho Unit (arthroplasty register)
 
 An ORTHO unit ("Orthopedic Clinic - surgery register") runs a surgery register instead of a
@@ -113,6 +150,21 @@ shared `patients` table — demographics live on the patient, surgical fields on
 - **Ortho doctor view** — register cases, edit them, mark surgery done (date cannot be future).
 - **Ortho nurse view** — read-only register, except ticking referrals/investigations with dates.
 - Cases are scoped to the unit; a case is unreachable from a view on another unit.
+
+### Reports
+
+Every report is generated *for one unit*, so `/reports` asks which one before offering
+anything. The options are the user's own units (`user_units`); an admin holds no unit
+assignments and falls back to their institution's units. One unit auto-selects, none shows
+an empty state. The chosen unit rides in `?unit_id=` and scopes the whole page.
+
+`ReportController::requireUnit()` re-resolves that id against the user's units on every
+print action and 403s otherwise — the id comes from a form field, so a user must not be
+able to print another unit's data by editing it.
+
+The **clinic confirmation letter** is a signed clinical document: it names the unit in the
+letterhead and body, and signs with the generating doctor (`Auth::user()`) — name,
+specialty, qualification, registration number — not a generic "Medical Officer In Charge".
 
 ### Standards Coding (interoperability)
 

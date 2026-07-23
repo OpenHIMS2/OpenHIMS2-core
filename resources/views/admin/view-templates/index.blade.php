@@ -52,6 +52,7 @@
         @if($unitTemplate->viewTemplates->isEmpty())
             <p class="text-muted p-3 mb-0 small">No view templates defined.</p>
         @else
+            <div class="table-responsive">
             <table class="table table-sm table-hover mb-0">
                 <thead class="table-light">
                     <tr>
@@ -95,6 +96,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </div>
 </div>

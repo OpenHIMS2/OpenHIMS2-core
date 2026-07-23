@@ -1,0 +1,18 @@
+{
+    "name": "OpenHIMS2 — Ortho Register",
+    "short_name": "Ortho Register",
+    "description": "Arthroplasty surgery register — register cases, track pre-op referrals and mark surgery done from your phone.",
+    "id": "/clinical",
+    "start_url": "/clinical?src=pwa",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#eef2ff",
+    "theme_color": "#4f46e5",
+    "categories": ["medical", "productivity"],
+    "icons": [
+        { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    ]
+}

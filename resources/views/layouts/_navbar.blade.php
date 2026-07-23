@@ -5,6 +5,8 @@
     height: 48px;
     z-index: 1030;
     flex-shrink: 0;
+    position: sticky;   /* stays pinned to the top while the page scrolls */
+    top: 0;
 }
 .nb-icon-btn {
     color: rgba(255,255,255,.72) !important;
@@ -85,17 +87,55 @@
     box-shadow: 0 8px 30px rgba(0,0,0,.14);
     margin-top: 4px !important;
 }
+/* On phones, keep the logo but drop the context title (the page's own header
+   already names the view). flex-nowrap keeps the action icons from wrapping off
+   the 48px bar on very narrow screens. */
+@media (max-width: 767.98px) {
+    #main-navbar .nb-left-divider,
+    #main-navbar #nb-context-title { display: none !important; }
+}
+
+/* On phones a 330px dropdown anchored to a button near the right edge gets
+   clipped or flipped by Popper. Pin both menus to the viewport with a small
+   inset so they always sit fully on-screen, regardless of where the trigger is. */
+@media (max-width: 575.98px) {
+    .app-launcher-menu,
+    #main-navbar .nb-dropdown-menu {
+        position: fixed !important;
+        top: 54px !important;
+        left: .5rem !important;
+        right: .5rem !important;
+        bottom: auto !important;
+        width: auto !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        transform: none !important;
+        margin-top: 0 !important;
+    }
+    /* Roomier tap targets for the launcher grid on touch screens. */
+    .app-icon-box { width: 46px; height: 46px; }
+}
 </style>
 
-<nav class="navbar py-0 px-3" id="main-navbar">
+<nav class="navbar flex-nowrap py-0 px-3" id="main-navbar">
 
     {{-- ── Left: logo + dynamic context title ── --}}
     <div class="d-flex align-items-center h-100 flex-grow-1 overflow-hidden me-3">
-        <a href="{{ Auth::user()->isAdmin() ? route('admin.dashboard') : route('clinical.dashboard') }}"
-           class="text-white text-decoration-none d-flex align-items-center me-2" style="flex-shrink:0;">
+        @if($showSidebarToggle ?? false)
+        {{-- Sidebar hamburger — phones only; toggles the off-canvas admin sidebar. --}}
+        <button class="btn nb-icon-btn px-2 py-1 d-md-none me-1" id="sidebarToggle"
+                type="button" title="Menu" aria-label="Toggle navigation">
+            <i class="bi bi-list" style="font-size:1.4rem;"></i>
+        </button>
+        @endif
+        @php
+            $navHome = Auth::user()->isAdmin() ? route('admin.dashboard') : route('clinical.dashboard');
+        @endphp
+        <a href="{{ $navHome }}"
+           class="nb-logo text-white text-decoration-none d-flex align-items-center me-2" style="flex-shrink:0;">
             <i class="bi bi-hospital-fill" style="font-size:1.4rem;"></i>
         </a>
-        <div class="vr me-2 opacity-25" style="height:22px; flex-shrink:0;"></div>
+        <div class="vr nb-left-divider me-2 opacity-25" style="height:22px; flex-shrink:0;"></div>
         <span class="text-white fw-semibold text-truncate" style="font-size:.875rem;" id="nb-context-title">
             {{ $navContextTitle }}
         </span>
@@ -128,16 +168,26 @@
                 <p class="text-uppercase text-muted fw-semibold mb-2 px-1"
                    style="font-size:.62rem; letter-spacing:.08em;">Applications</p>
 
+                @php
+                    // Statistics is the ortho register dashboard — link it to the
+                    // viewer's own ortho view (hidden for anyone without one).
+                    $orthoStatsView = Auth::user()->views()
+                        ->whereHas('viewTemplate', fn ($q) => $q->whereIn('code', ['ortho-doctor', 'ortho-nurse']))
+                        ->first();
+                @endphp
+
                 <div class="row g-1">
-                    {{-- Statistics --}}
+                    @if($orthoStatsView)
+                    {{-- Statistics (ortho register) --}}
                     <div class="col-4">
-                        <a href="#" class="app-item">
+                        <a href="{{ route('clinical.ortho.statistics', $orthoStatsView->id) }}" class="app-item">
                             <div class="app-icon-box" style="background:#e3f2fd; color:#1565c0;">
                                 <i class="bi bi-bar-chart-line-fill"></i>
                             </div>
                             <span class="app-item-label">Statistics</span>
                         </a>
                     </div>
+                    @endif
 
                     {{-- Reports --}}
                     <div class="col-4">
@@ -148,6 +198,18 @@
                             <span class="app-item-label">Reports</span>
                         </a>
                     </div>
+
+                    @if(Auth::user()->isUnitAdmin())
+                    {{-- User management (unit-scoped) --}}
+                    <div class="col-4">
+                        <a href="{{ route('unit-admin.users.index') }}" class="app-item">
+                            <div class="app-icon-box" style="background:#f3e5f5; color:#6a1b9a;">
+                                <i class="bi bi-people-fill"></i>
+                            </div>
+                            <span class="app-item-label">User Mgmt</span>
+                        </a>
+                    </div>
+                    @endif
 
                     @if(Auth::user()->isAdmin())
                     {{-- Units --}}

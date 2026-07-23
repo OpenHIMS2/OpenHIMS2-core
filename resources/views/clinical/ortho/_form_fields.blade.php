@@ -5,10 +5,11 @@
 @php
     use App\Models\SurgeryCase;
 
-    $case      = $mode === 'edit' ? $surgeryCase : null;
-    $type      = old('arthroplasty_type', $case->arthroplasty_type ?? 'THR');
-    $comorbs   = old('comorbidities',  $case->comorbidities  ?? []);
-    $anticoags = old('anticoagulants', $case->anticoagulants ?? []);
+    $case       = $mode === 'edit' ? $surgeryCase : null;
+    $type       = old('arthroplasty_type', $case->arthroplasty_type ?? 'THR');
+    $comorbs    = old('comorbidities',  $case->comorbidities  ?? []);
+    $anticoags  = old('anticoagulants', $case->anticoagulants ?? []);
+    $isPriority = (bool) old('is_priority', $case->is_priority ?? false);
 @endphp
 
 <div class="row g-3">
@@ -58,6 +59,16 @@
         </select>
     </div>
 
+    <div class="col-sm-6">
+        <label class="form-label small fw-semibold">Priority</label>
+        <div class="btn-group w-100" role="group" aria-label="Case priority">
+            <input type="radio" class="btn-check" name="is_priority" id="pri-routine" value="0" {{ $isPriority ? '' : 'checked' }}>
+            <label class="btn btn-outline-secondary" for="pri-routine"><i class="bi bi-dash-circle me-1"></i>Routine</label>
+            <input type="radio" class="btn-check" name="is_priority" id="pri-priority" value="1" {{ $isPriority ? 'checked' : '' }}>
+            <label class="btn btn-outline-danger" for="pri-priority"><i class="bi bi-exclamation-octagon-fill me-1"></i>Priority</label>
+        </div>
+    </div>
+
     <div class="col-sm-3">
         <label class="form-label small fw-semibold">Side</label>
         <select name="side" class="form-select" required>
@@ -83,12 +94,41 @@
         </select>
     </div>
 
+    @php
+        // Indication is stored as one string. A value in the list selects itself;
+        // anything else (legacy free text) reconstructs as "Other" + that text.
+        $indValue  = old('indication', $case->indication ?? '');
+        $indKnown  = $indValue !== '' && $indValue !== 'Other' && in_array($indValue, SurgeryCase::INDICATIONS, true);
+        $indSelect = $indValue === '' ? '' : ($indKnown ? $indValue : 'Other');
+        $indOther  = old('indication_other', ($indKnown || $indValue === '') ? '' : $indValue);
+    @endphp
+
     <div class="col-12">
         <label class="form-label small fw-semibold">Indication for surgery</label>
-        <input type="text" name="indication" class="form-control terminology-search" data-category="diagnosis"
-               value="{{ old('indication', $case->indication ?? '') }}"
-               placeholder="Start typing a diagnosis…" autocomplete="off">
-    </div>
+        <select name="indication" id="indicationSelect" class="form-select">
+            <option value="">— Select —</option>
+            @foreach(SurgeryCase::INDICATIONS as $ind)
+                <option value="{{ $ind }}" {{ $indSelect === $ind ? 'selected' : '' }}>{{ $ind }}</option>
+            @endforeach
+        </select>
+        <input type="text" name="indication_other" id="indicationOther" maxlength="255"
+               class="form-control mt-2 {{ $indSelect === 'Other' ? '' : 'd-none' }}"
+               placeholder="Specify the indication" value="{{ $indOther }}">
+    </div>@push('scripts')
+<script>
+(function () {
+    var sel = document.getElementById('indicationSelect');
+    var other = document.getElementById('indicationOther');
+    if (!sel || !other) return;
+    function sync() {
+        var isOther = sel.value === 'Other';
+        other.classList.toggle('d-none', !isOther);
+        if (!isOther) other.value = '';
+    }
+    sel.addEventListener('change', sync);
+})();
+</script>
+@endpush
 
     {{-- ── Clinical ──────────────────────────────────────────────────────── --}}
     <div class="col-12 mt-4">
@@ -96,7 +136,7 @@
     </div>
 
     <div class="col-sm-6">
-        <label class="form-label small fw-semibold">Clinic number</label>
+        <label class="form-label small fw-semibold">Clinic number @if($mode === 'create')<span class="text-danger">*</span>@endif</label>
         <input type="text" name="clinic_no" class="form-control" maxlength="50"
                value="{{ old('clinic_no', $case->clinic_no ?? '') }}">
     </div>

@@ -7,12 +7,13 @@
 
 @section('content')
 
-<a href="{{ route('clinical.ortho.case', [$unitView->id, $surgeryCase->id]) }}" class="btn btn-sm btn-link px-0 mb-2">
-    <i class="bi bi-arrow-left me-1"></i>Back to case
-</a>
-
 <div class="role-banner">
     <div class="d-flex align-items-center gap-3 position-relative" style="z-index:1;">
+        <a href="{{ route('clinical.ortho.case', [$unitView->id, $surgeryCase->id]) }}"
+           class="banner-back rounded-3 d-flex align-items-center justify-content-center flex-shrink-0 text-white"
+           title="Back to case" aria-label="Back to case">
+            <i class="bi bi-arrow-left" style="font-size:1.1rem;"></i>
+        </a>
         <div class="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0"
              style="width:3rem;height:3rem;background:rgba(255,255,255,.18);">
             <i class="bi bi-pencil-square" style="font-size:1.35rem;color:white;"></i>
@@ -42,6 +43,22 @@
 
             @include('clinical.ortho._form_fields', ['mode' => 'edit'])
 
+            {{-- Allergies — edited here, saved onto the shared patient record --}}
+            <div class="row g-3 mt-1">
+                <div class="col-12">
+                    <p class="section-label mb-2">Allergies</p>
+                    <label class="form-label small fw-semibold">
+                        <i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Known allergies
+                    </label>
+                    <input type="text" name="allergies" class="form-control"
+                           value="{{ old('allergies', $surgeryCase->patient->allergies->pluck('allergen')->implode(', ')) }}"
+                           placeholder="e.g. Penicillin, Aspirin" autocomplete="off">
+                    <div class="form-text">
+                        Separate multiple with commas; clear the box to remove all. Saved on the patient record.
+                    </div>
+                </div>
+            </div>
+
             <div class="d-flex justify-content-end gap-2 mt-4">
                 <a href="{{ route('clinical.ortho.case', [$unitView->id, $surgeryCase->id]) }}"
                    class="btn btn-outline-secondary">Cancel</a>
@@ -52,6 +69,8 @@
         </form>
     </div>
 </div>
+
+@include('clinical.ortho._mobile_nav', ['active' => 'register', 'showNew' => false])
 
 @endsection
 

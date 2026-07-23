@@ -61,6 +61,12 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    /** A unit admin manages clinical users within their own unit(s). */
+    public function isUnitAdmin(): bool
+    {
+        return $this->role === 'unit_admin';
+    }
+
     public function profileImageUrl(): string
     {
         if ($this->profile_image && file_exists(public_path('profile_images/' . $this->profile_image))) {
