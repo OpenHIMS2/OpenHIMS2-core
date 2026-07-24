@@ -17,9 +17,6 @@ use App\Http\Controllers\Clinical\DashboardController as ClinicalDashboardContro
 use App\Http\Controllers\Clinical\PatientController;
 use App\Http\Controllers\Clinical\DoctorController;
 use App\Http\Controllers\Clinical\NurseController;
-use App\Http\Controllers\Clinical\PharmacistController;
-use App\Http\Controllers\Clinical\GpDoctorController;
-use App\Http\Controllers\Clinical\OrthoController;
 use App\Http\Controllers\UnitAdmin\UserController as UnitAdminUserController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReportController;
@@ -38,6 +35,14 @@ Route::post('/logout', [LoginController::class, 'logout'])->name('logout');
 Route::prefix('admin')->middleware('admin')->name('admin.')->group(function () {
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // Modules — installable unit templates (cards, code detail, install/enable/disable)
+    Route::get('modules',                 [\App\Http\Controllers\Admin\ModuleController::class, 'index'])  ->name('modules.index');
+    Route::get('modules/{code}',          [\App\Http\Controllers\Admin\ModuleController::class, 'show'])   ->name('modules.show');
+    Route::post('modules/{code}/install', [\App\Http\Controllers\Admin\ModuleController::class, 'install'])->name('modules.install');
+    Route::post('modules/{code}/enable',  [\App\Http\Controllers\Admin\ModuleController::class, 'enable']) ->name('modules.enable');
+    Route::post('modules/{code}/disable', [\App\Http\Controllers\Admin\ModuleController::class, 'disable'])->name('modules.disable');
+    Route::post('modules/{code}/uninstall', [\App\Http\Controllers\Admin\ModuleController::class, 'uninstall'])->name('modules.uninstall');
 
     // Hierarchy management
     Route::resource('hierarchy', HierarchyController::class)->only(['index', 'store', 'update', 'destroy']);
@@ -140,7 +145,7 @@ Route::middleware('auth')->prefix('reports')->name('reports.')->group(function (
     Route::get('/patient/{patient}/letter-data',    [ReportController::class, 'letterData'])               ->name('letter-data');
     Route::post('/clinic-confirmation-letter',      [ReportController::class, 'clinicConfirmationLetter']) ->name('clinic-confirmation-letter');
     Route::get('/monthly-clinic',                   [ReportController::class, 'monthlyClinic'])            ->name('monthly-clinic');
-    Route::get('/monthly-ortho',                    [ReportController::class, 'monthlyOrtho'])             ->name('monthly-ortho');
+    // monthly-ortho lives in the ORTHO module (routes/modules/ortho.php).
 });
 
 // ---------------------------------------------------------------------------
@@ -196,39 +201,9 @@ Route::prefix('clinical')->middleware('clinical')->name('clinical.')->group(func
     Route::delete('/{unitView}/drug/{drug}',                                 [DoctorController::class, 'deleteDrug'])           ->name('doctor.drug.delete');
     Route::get('/{unitView}/drug-stock-check',                               [DoctorController::class, 'drugStockCheck'])       ->name('doctor.drug-stock-check');
 
-    // Pharmacist routes — all before /{unitView} catch-all
-    Route::get('/{unitView}/pharmacist/queue',                    [PharmacistController::class, 'queue'])          ->name('pharmacist.queue');
-    Route::get('/{unitView}/pharmacist/search',                   [PharmacistController::class, 'searchPatient'])  ->name('pharmacist.search');
-    Route::get('/{unitView}/pharmacist/alerts',                   [PharmacistController::class, 'stockAlerts'])    ->name('pharmacist.alerts');
-    Route::get('/{unitView}/pharmacist/visit/{visit}',            [PharmacistController::class, 'visitDetail'])    ->name('pharmacist.visit-detail');
-    Route::post('/{unitView}/pharmacist/visit/{visit}/dispense',  [PharmacistController::class, 'dispense'])       ->name('pharmacist.dispense');
-    Route::get('/{unitView}/pharmacist/stock',                    [PharmacistController::class, 'stockIndex'])     ->name('pharmacist.stock.index');
-    Route::post('/{unitView}/pharmacist/stock',                   [PharmacistController::class, 'stockStore'])     ->name('pharmacist.stock.store');
-    Route::patch('/{unitView}/pharmacist/stock/{stock}/oos',      [PharmacistController::class, 'stockToggleOos'])->name('pharmacist.stock.toggle-oos');
-    Route::patch('/{unitView}/pharmacist/stock/{stock}/restock', [PharmacistController::class, 'stockRestock'])  ->name('pharmacist.stock.restock');
-    Route::delete('/{unitView}/pharmacist/stock/{stock}',         [PharmacistController::class, 'stockDestroy'])   ->name('pharmacist.stock.destroy');
-    Route::get('/{unitView}/pharmacist/log',                      [PharmacistController::class, 'stockLog'])        ->name('pharmacist.log');
+    // Pharmacist + GP doctor routes live in the GP module (routes/modules/gp.php).
 
-    // Ortho routes — all before /{unitView} catch-all
-    Route::get('/{unitView}/ortho/cases',                            [OrthoController::class, 'caseList'])       ->name('ortho.cases');
-    Route::get('/{unitView}/ortho/statistics',                       [OrthoController::class, 'statistics'])     ->name('ortho.statistics');
-    Route::get('/{unitView}/ortho/patient-search',                   [OrthoController::class, 'patientSearch'])  ->name('ortho.patient-search');
-    Route::get('/{unitView}/ortho/reg-no',                           [OrthoController::class, 'regNo'])          ->name('ortho.reg-no');
-    Route::post('/{unitView}/ortho/cases',                           [OrthoController::class, 'store'])          ->name('ortho.store');
-    Route::get('/{unitView}/ortho/case/{surgeryCase}',               [OrthoController::class, 'show'])           ->name('ortho.case');
-    Route::get('/{unitView}/ortho/case/{surgeryCase}/edit',          [OrthoController::class, 'edit'])           ->name('ortho.edit');
-    Route::patch('/{unitView}/ortho/case/{surgeryCase}',             [OrthoController::class, 'update'])         ->name('ortho.update');
-    Route::delete('/{unitView}/ortho/case/{surgeryCase}',            [OrthoController::class, 'destroy'])        ->name('ortho.destroy');
-    Route::post('/{unitView}/ortho/case/{surgeryCase}/surgery',      [OrthoController::class, 'surgeryStatus'])  ->name('ortho.surgery');
-    Route::post('/{unitView}/ortho/case/{surgeryCase}/postpone',     [OrthoController::class, 'postpone'])       ->name('ortho.postpone');
-    Route::delete('/{unitView}/ortho/case/{surgeryCase}/postpone/{index}', [OrthoController::class, 'removePostponement'])->name('ortho.postpone.remove');
-    Route::post('/{unitView}/ortho/case/{surgeryCase}/referrals',    [OrthoController::class, 'updateReferrals'])->name('ortho.referrals');
-
-    // GP Doctor / MO observer routes
-    Route::get('/{unitView}/gp-doctor/summary',    [GpDoctorController::class, 'summary'])    ->name('gp-doctor.summary');
-    Route::get('/{unitView}/gp-doctor/stock',      [GpDoctorController::class, 'stock'])      ->name('gp-doctor.stock');
-    Route::get('/{unitView}/gp-doctor/dispensing', [GpDoctorController::class, 'dispensing']) ->name('gp-doctor.dispensing');
-    Route::get('/{unitView}/gp-doctor/log',        [GpDoctorController::class, 'log'])        ->name('gp-doctor.log');
+    // Ortho routes live in the ORTHO module (routes/modules/ortho.php).
 
     Route::get('/{unitView}', [ClinicalDashboardController::class, 'show']) ->name('show');
 });

@@ -9,7 +9,6 @@ use App\Models\Institution;
 use App\Models\Investigation;
 use App\Models\Patient;
 use App\Models\PatientAllergy;
-use App\Models\SurgeryCase;
 use App\Models\VisitDrug;
 
 /**
@@ -347,23 +346,7 @@ class Mapper
         ], fn ($v) => $v !== null && $v !== []);
     }
 
-    // ── Procedure ────────────────────────────────────────────────────────────
-
-    public function procedure(SurgeryCase $c): array
-    {
-        return array_filter([
-            'resourceType' => 'Procedure',
-            'id'           => (string) $c->id,
-            'identifier'   => [['system' => url('/fhir/identifier/surgery'), 'value' => $c->reg_no]],
-            'status'       => $c->surgery_done ? 'completed' : 'preparation',
-            'code'         => ['text' => trim($c->arthroplasty_type . ' ' . ($c->surgery_category ?? ''))],
-            'subject'      => ['reference' => "Patient/{$c->patient_id}"],
-            'performedDateTime' => $c->surgery_done ? $c->surgery_date?->toDateString() : null,
-            'bodySite'     => $c->side ? [['text' => $c->side]] : [],
-            'reasonCode'   => $c->indication ? [['text' => $c->indication]] : [],
-            'note'         => $c->implant_detail ? [['text' => $c->implant_detail]] : [],
-        ], fn ($v) => $v !== null && $v !== []);
-    }
+    // Procedure mapping ships with the ORTHO module (ProcedureMapper).
 
     // ── Medication (the drug dictionary itself) ──────────────────────────────
 

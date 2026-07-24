@@ -70,8 +70,6 @@ class ClinicVisit extends Model
         return $this->hasMany(VisitDrugChange::class, 'visit_id')->orderByDesc('created_at');
     }
 
-    public function dispensings()
-    {
-        return $this->hasMany(PrescriptionDispensing::class, 'visit_id');
-    }
+    // Dispensing rows belong to the GP module; it reads visits over the
+    // module API, so the core holds no relation to them.
 }

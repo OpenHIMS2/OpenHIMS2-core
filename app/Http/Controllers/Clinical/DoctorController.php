@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Clinical;
 use App\Http\Controllers\Controller;
 use App\Models\BloodPressureReading;
 use App\Models\Investigation;
-use App\Models\PharmacyStock;
 use App\Models\VisitDrug;
 use App\Models\VisitDrugChange;
 use App\Models\ClinicVisit;
@@ -209,7 +208,9 @@ class DoctorController extends Controller
 
         $pageTitle = $visit->patient->name . ' — Visit #' . $visit->visit_number;
 
-        if (optional($unitView->unit->unitTemplate)->code === 'GMC') {
+        // Templates that opted into BP trend charts (a capability, not a
+        // template-code check — GI or a future module can opt in too).
+        if (optional($unitView->unit->unitTemplate)?->hasCapability('bp_trends')) {
             $bpReadings = $visit->bpReadings->map(fn($r) => [
                 'id'          => $r->id,
                 'systolic'    => (int) $r->systolic,
@@ -749,28 +750,29 @@ class DoctorController extends Controller
 
     // -----------------------------------------------------------------------
     // GET /{unitView}/drug-stock-check?drug=name
-    // Check pharmacy stock for a drug name across the institution's pharmacist views
+    // Ask the pharmacy (GP module) over the module API. When the module is
+    // absent or disabled the answer degrades to "unavailable" — prescribing
+    // must never depend on the pharmacy being installed.
     // -----------------------------------------------------------------------
     public function drugStockCheck(Request $request, UnitView $unitView)
     {
         $this->authorizeView($unitView);
 
-        $drugName      = trim($request->input('drug', ''));
-        $institutionId = $unitView->unit->institution_id;
+        $drugName = trim($request->input('drug', ''));
 
         if (!$drugName) {
             return response()->json(['in_stock' => false, 'remaining' => 0]);
         }
 
-        $stock = PharmacyStock::whereHas('unitView.unit', fn($q) => $q->where('institution_id', $institutionId))
-            ->whereRaw('LOWER(drug_name) = LOWER(?)', [$drugName])
-            ->where('is_out_of_stock', false)
-            ->where('remaining', '>', 0)
-            ->sum('remaining');
-
-        return response()->json([
-            'in_stock'  => $stock > 0,
-            'remaining' => (int) $stock,
+        $result = \App\Facades\ModuleApi::callSoft('gp', 'stock.availability', [
+            'drug'           => $drugName,
+            'institution_id' => $unitView->unit->institution_id,
         ]);
+
+        if ($result === null) {
+            return response()->json(['in_stock' => false, 'remaining' => 0, 'module' => 'unavailable']);
+        }
+
+        return response()->json($result);
     }
 }

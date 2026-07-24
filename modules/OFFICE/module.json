@@ -1,0 +1,24 @@
+{
+    "code": "office",
+    "name": "Office",
+    "version": "1.0.0",
+    "description": "Administrative office views — a views-only module with no tables or PHP of its own.",
+    "requires": { "core": ">=2.0.0" },
+    "unit_template": {
+        "code": "OFFICE",
+        "name": "Office",
+        "capabilities": []
+    },
+    "view_templates": [
+        { "code": "office-doctor", "name": "Office - Doctor View", "blade_path": "clinical.office.doctor" },
+        { "code": "office-nurse",  "name": "Office - Nurse View",  "blade_path": "clinical.office.nurse" },
+        { "code": "office-clerk",  "name": "Office - Clerk View",  "blade_path": "clinical.office.clerk" }
+    ],
+    "copies": {
+        "views": "resources/views/clinical/office"
+    },
+    "seeders": [],
+    "api": { "endpoints": [], "consumes": [] },
+    "terminology": [],
+    "reports": []
+}

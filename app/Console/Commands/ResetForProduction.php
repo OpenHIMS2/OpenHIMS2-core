@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * One-off deployment cleanup: strip the demo institutions, units, views, staff
@@ -72,6 +73,14 @@ class ResetForProduction extends Command
             DB::statement('SET FOREIGN_KEY_CHECKS=0');
 
             foreach (self::TABLES as $table) {
+                // Module tables (surgery_cases, pharmacy_*) exist only when
+                // their module is installed. The `modules` registry itself is
+                // kept — installed modules stay installed through a reset.
+                if (! Schema::hasTable($table)) {
+                    $this->line(sprintf('  skipped %-24s (module not installed)', $table));
+                    continue;
+                }
+
                 $deleted = DB::table($table)->delete();
                 $this->line(sprintf('  cleared %-24s (%d rows)', $table, $deleted));
             }

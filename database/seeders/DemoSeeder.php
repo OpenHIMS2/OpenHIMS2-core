@@ -10,9 +10,6 @@ use App\Models\Institution;
 use App\Models\Investigation;
 use App\Models\Patient;
 use App\Models\PatientAllergy;
-use App\Models\PharmacyRestockLog;
-use App\Models\PharmacyStock;
-use App\Models\PrescriptionDispensing;
 use App\Models\TerminologyTerm;
 use App\Models\Unit;
 use App\Models\UnitTemplate;
@@ -21,13 +18,21 @@ use App\Models\User;
 use App\Models\ViewTemplate;
 use App\Models\VisitDrug;
 use App\Models\VisitNote;
+use App\Services\Modules\ModuleRegistry;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 
 class DemoSeeder extends Seeder
 {
+    /**
+     * Seeds a full demo dataset for the GMC core, then whatever demo data each
+     * enabled module ships (its manifest's demo_seeder). Works with zero, some
+     * or all modules installed — units and users for absent modules are simply
+     * skipped.
+     */
     public function run(): void
     {
         $this->clearData();
@@ -37,12 +42,14 @@ class DemoSeeder extends Seeder
         $this->seedDrugs();
         $this->seedTerminology();
         $this->seedPatientsAndVisits($units, $unitViews, $users);
-        $this->seedPharmacyData($unitViews, $users);
 
-        // Arthroplasty cases for the ORTHO register created above. The seeder
-        // finds the ORTHO unit, matches/creates its patients by NIC and uses the
-        // unit's assigned doctor as the case author.
-        $this->call(OrthoCaseSeeder::class);
+        foreach (app(ModuleRegistry::class)->installed() as $module) {
+            $seeder = $module->manifest['demo_seeder'] ?? null;
+
+            if ($module->isEnabled() && $seeder && class_exists($seeder)) {
+                $this->call($seeder);
+            }
+        }
 
         $this->command->info('Demo data seeded successfully.');
     }
@@ -55,11 +62,15 @@ class DemoSeeder extends Seeder
     {
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
 
-        // Ortho surgery cases point at patients and units, both truncated below —
-        // clear the cases first so a reset never leaves them orphaned.
-        DB::table('surgery_cases')->truncate();
-        DB::table('pharmacy_restock_logs')->truncate();
-        DB::table('prescription_dispensings')->truncate();
+        // Module tables exist only when their module has been installed —
+        // clear them first (they point at patients/units truncated below) but
+        // never assume they are there.
+        foreach (['surgery_cases', 'pharmacy_restock_logs', 'prescription_dispensings', 'pharmacy_stock'] as $moduleTable) {
+            if (Schema::hasTable($moduleTable)) {
+                DB::table($moduleTable)->truncate();
+            }
+        }
+
         DB::table('visit_drug_changes')->truncate();
         DB::table('visit_drugs')->truncate();
         DB::table('investigations')->truncate();
@@ -68,7 +79,6 @@ class DemoSeeder extends Seeder
         DB::table('clinic_visits')->truncate();
         DB::table('patient_allergies')->truncate();
         DB::table('patients')->truncate();
-        DB::table('pharmacy_stock')->truncate();
         DB::table('user_views')->truncate();
         DB::table('user_units')->truncate();
         DB::table('unit_views')->truncate();
@@ -104,97 +114,92 @@ class DemoSeeder extends Seeder
 
         $institutions = compact('moh', 'cphd', 'thk', 'bha', 'wphd', 'csth');
 
-        // --- Unit Templates ---
-        $gmcT   = UnitTemplate::where('code', 'GMC')->first();
-        $dcT    = UnitTemplate::where('code', 'DC')->first();
-        $giT    = UnitTemplate::where('code', 'GI')->first();
-        $gpT    = UnitTemplate::where('code', 'GP')->first();
-        $orthoT = UnitTemplate::where('code', 'ORTHO')->first();
+        // --- Units and views, driven by which templates actually exist ---
+        // GMC is always present (core); every other template exists only when
+        // its module is installed. Units/views for absent templates are skipped
+        // and seedUsers skips the staff that would have worked in them.
+        $units     = [];
+        $unitViews = [];
 
-        // --- View Templates ---
-        $vtGmcDoc  = ViewTemplate::where('code', 'gmc-doctor')->first();
-        $vtGmcClk  = ViewTemplate::where('code', 'gmc-clerk')->first();
-        $vtGmcNrs  = ViewTemplate::where('code', 'gmc-nurse')->first();
-        $vtDcDoc   = ViewTemplate::where('code', 'dc-doctor')->first();
-        $vtDcClk   = ViewTemplate::where('code', 'dc-clerk')->first();
-        $vtDcNrs   = ViewTemplate::where('code', 'dc-nurse')->first();
-        $vtGiDoc   = ViewTemplate::where('code', 'gi-doctor')->first();
-        $vtGiClk   = ViewTemplate::where('code', 'gi-clerk')->first();
-        $vtGiNrs   = ViewTemplate::where('code', 'gi-nurse')->first();
-        $vtGpDoc   = ViewTemplate::where('code', 'gp-doctor')->first();
-        $vtGpPhar  = ViewTemplate::where('code', 'gp-pharmacist')->first();
-        $vtGpClk   = ViewTemplate::where('code', 'gp-clerk')->first();
-        $vtOrthoDoc = ViewTemplate::where('code', 'ortho-doctor')->first();
-        $vtOrthoNrs = ViewTemplate::where('code', 'ortho-nurse')->first();
+        // [unitKey, template code, unit name, unit no, institution, views: [viewKey, view-template code, view name]]
+        $unitDefs = [
+            ['thkGmc',   'GMC',   'General Medical Clinic',               1, $thk, [
+                ['vThkGmcDoc', 'gmc-doctor', 'General Medical Clinic – Doctor'],
+                ['vThkGmcClk', 'gmc-clerk',  'General Medical Clinic – Clerk'],
+                ['vThkGmcNrs', 'gmc-nurse',  'General Medical Clinic – Nurse'],
+            ]],
+            ['thkDc',    'DC',    'Dental Clinic',                        2, $thk, [
+                ['vThkDcDoc', 'dc-doctor', 'Dental Clinic – Doctor'],
+                ['vThkDcClk', 'dc-clerk',  'Dental Clinic – Clerk'],
+                ['vThkDcNrs', 'dc-nurse',  'Dental Clinic – Nurse'],
+            ]],
+            ['thkGi',    'GI',    'General Inward Ward B',                3, $thk, [
+                ['vThkGiDoc', 'gi-doctor', 'General Inward – Doctor'],
+                ['vThkGiClk', 'gi-clerk',  'General Inward – Clerk'],
+                ['vThkGiNrs', 'gi-nurse',  'General Inward – Nurse'],
+            ]],
+            ['thkGp',    'GP',    'General Pharmacy OPD',                 4, $thk, [
+                ['vThkGpDoc',  'gp-doctor',     'GP OPD – Doctor'],
+                ['vThkGpPhar', 'gp-pharmacist', 'GP OPD – Pharmacist'],
+                ['vThkGpClk',  'gp-clerk',      'GP OPD – Clerk'],
+            ]],
+            ['thkOrtho', 'ORTHO', 'Orthopedic Clinic - surgery register', 5, $thk, [
+                ['vThkOrthoDoc', 'ortho-doctor', 'Ortho Register – Doctor'],
+                ['vThkOrthoNrs', 'ortho-nurse',  'Ortho Register – Nurse'],
+            ]],
+            ['bhaGmc',   'GMC',   'General Medical Clinic',               1, $bha, [
+                ['vBhaGmcDoc', 'gmc-doctor', 'General Medical Clinic – Doctor'],
+                ['vBhaGmcClk', 'gmc-clerk',  'General Medical Clinic – Clerk'],
+                ['vBhaGmcNrs', 'gmc-nurse',  'General Medical Clinic – Nurse'],
+            ]],
+            ['bhaGp',    'GP',    'General Pharmacy OPD',                 2, $bha, [
+                ['vBhaGpPhar', 'gp-pharmacist', 'General Pharmacy OPD – Pharmacist'],
+                ['vBhaGpClk',  'gp-clerk',      'General Pharmacy OPD – Clerk'],
+            ]],
+            ['csthGmc',  'GMC',   'General Medical Clinic',               1, $csth, [
+                ['vCsthGmcDoc', 'gmc-doctor', 'General Medical Clinic – Doctor'],
+                ['vCsthGmcClk', 'gmc-clerk',  'General Medical Clinic – Clerk'],
+                ['vCsthGmcNrs', 'gmc-nurse',  'General Medical Clinic – Nurse'],
+            ]],
+            ['csthGp',   'GP',    'General Pharmacy',                     2, $csth, [
+                ['vCsthGpPhar', 'gp-pharmacist', 'General Pharmacy – Pharmacist'],
+                ['vCsthGpClk',  'gp-clerk',      'General Pharmacy – Clerk'],
+            ]],
+        ];
 
-        // --- Units: Teaching Hospital Kandy ---
-        $thkGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $thk->id, 'unit_template_id' => $gmcT->id]);
-        $thkDc  = Unit::create(['name' => 'Dental Clinic',          'unit_number' => 2, 'institution_id' => $thk->id, 'unit_template_id' => $dcT->id]);
-        $thkGi  = Unit::create(['name' => 'General Inward Ward B',  'unit_number' => 3, 'institution_id' => $thk->id, 'unit_template_id' => $giT->id]);
-        $thkGp  = Unit::create(['name' => 'General Pharmacy OPD',   'unit_number' => 4, 'institution_id' => $thk->id, 'unit_template_id' => $gpT->id]);
-        $thkOrtho = Unit::create(['name' => 'Orthopedic Clinic - surgery register', 'unit_number' => 5, 'institution_id' => $thk->id, 'unit_template_id' => $orthoT->id]);
+        $templates     = UnitTemplate::pluck('id', 'code');
+        $viewTemplates = ViewTemplate::pluck('id', 'code');
+        $skipped       = [];
 
-        // --- Units: Base Hospital Akurana ---
-        $bhaGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $bha->id, 'unit_template_id' => $gmcT->id]);
-        $bhaGp  = Unit::create(['name' => 'General Pharmacy OPD',   'unit_number' => 2, 'institution_id' => $bha->id, 'unit_template_id' => $gpT->id]);
+        foreach ($unitDefs as [$unitKey, $templateCode, $unitName, $unitNo, $institution, $viewDefs]) {
+            if (! isset($templates[$templateCode])) {
+                $skipped[$templateCode] = true;
+                continue;
+            }
 
-        // --- Units: Colombo South Teaching Hospital ---
-        $csthGmc = Unit::create(['name' => 'General Medical Clinic', 'unit_number' => 1, 'institution_id' => $csth->id, 'unit_template_id' => $gmcT->id]);
-        $csthGp  = Unit::create(['name' => 'General Pharmacy',      'unit_number' => 2, 'institution_id' => $csth->id, 'unit_template_id' => $gpT->id]);
+            $unit = Unit::create([
+                'name'             => $unitName,
+                'unit_number'      => $unitNo,
+                'institution_id'   => $institution->id,
+                'unit_template_id' => $templates[$templateCode],
+            ]);
+            $units[$unitKey] = $unit;
 
-        $units = compact('thkGmc', 'thkDc', 'thkGi', 'thkGp', 'thkOrtho', 'bhaGmc', 'bhaGp', 'csthGmc', 'csthGp');
+            foreach ($viewDefs as [$viewKey, $viewTemplateCode, $viewName]) {
+                if (! isset($viewTemplates[$viewTemplateCode])) {
+                    continue;
+                }
 
-        // --- Unit Views: THK General Medical Clinic ---
-        $vThkGmcDoc = UnitView::create(['name' => 'General Medical Clinic – Doctor',  'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcDoc->id]);
-        $vThkGmcClk = UnitView::create(['name' => 'General Medical Clinic – Clerk',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcClk->id]);
-        $vThkGmcNrs = UnitView::create(['name' => 'General Medical Clinic – Nurse',   'unit_id' => $thkGmc->id, 'view_template_id' => $vtGmcNrs->id]);
+                $unitViews[$viewKey] = UnitView::create([
+                    'name'             => $viewName,
+                    'unit_id'          => $unit->id,
+                    'view_template_id' => $viewTemplates[$viewTemplateCode],
+                ]);
+            }
+        }
 
-        // --- Unit Views: THK Dental Clinic ---
-        $vThkDcDoc  = UnitView::create(['name' => 'Dental Clinic – Doctor', 'unit_id' => $thkDc->id, 'view_template_id' => $vtDcDoc->id]);
-        $vThkDcClk  = UnitView::create(['name' => 'Dental Clinic – Clerk',  'unit_id' => $thkDc->id, 'view_template_id' => $vtDcClk->id]);
-        $vThkDcNrs  = UnitView::create(['name' => 'Dental Clinic – Nurse',  'unit_id' => $thkDc->id, 'view_template_id' => $vtDcNrs->id]);
-
-        // --- Unit Views: THK General Inward ---
-        $vThkGiDoc  = UnitView::create(['name' => 'General Inward – Doctor', 'unit_id' => $thkGi->id, 'view_template_id' => $vtGiDoc->id]);
-        $vThkGiClk  = UnitView::create(['name' => 'General Inward – Clerk',  'unit_id' => $thkGi->id, 'view_template_id' => $vtGiClk->id]);
-        $vThkGiNrs  = UnitView::create(['name' => 'General Inward – Nurse',  'unit_id' => $thkGi->id, 'view_template_id' => $vtGiNrs->id]);
-
-        // --- Unit Views: THK General Pharmacy OPD ---
-        $vThkGpDoc  = UnitView::create(['name' => 'GP OPD – Doctor',      'unit_id' => $thkGp->id, 'view_template_id' => $vtGpDoc->id]);
-        $vThkGpPhar = UnitView::create(['name' => 'GP OPD – Pharmacist',  'unit_id' => $thkGp->id, 'view_template_id' => $vtGpPhar->id]);
-        $vThkGpClk  = UnitView::create(['name' => 'GP OPD – Clerk',       'unit_id' => $thkGp->id, 'view_template_id' => $vtGpClk->id]);
-
-        // --- Unit Views: THK Orthopedic surgery register ---
-        $vThkOrthoDoc = UnitView::create(['name' => 'Ortho Register – Doctor', 'unit_id' => $thkOrtho->id, 'view_template_id' => $vtOrthoDoc->id]);
-        $vThkOrthoNrs = UnitView::create(['name' => 'Ortho Register – Nurse',  'unit_id' => $thkOrtho->id, 'view_template_id' => $vtOrthoNrs->id]);
-
-        // --- Unit Views: BHA ---
-        $vBhaGmcDoc  = UnitView::create(['name' => 'General Medical Clinic – Doctor',     'unit_id' => $bhaGmc->id, 'view_template_id' => $vtGmcDoc->id]);
-        $vBhaGmcClk  = UnitView::create(['name' => 'General Medical Clinic – Clerk',      'unit_id' => $bhaGmc->id, 'view_template_id' => $vtGmcClk->id]);
-        $vBhaGmcNrs  = UnitView::create(['name' => 'General Medical Clinic – Nurse',      'unit_id' => $bhaGmc->id, 'view_template_id' => $vtGmcNrs->id]);
-        $vBhaGpPhar  = UnitView::create(['name' => 'General Pharmacy OPD – Pharmacist',   'unit_id' => $bhaGp->id,  'view_template_id' => $vtGpPhar->id]);
-        $vBhaGpClk   = UnitView::create(['name' => 'General Pharmacy OPD – Clerk',        'unit_id' => $bhaGp->id,  'view_template_id' => $vtGpClk->id]);
-
-        // --- Unit Views: CSTH ---
-        $vCsthGmcDoc  = UnitView::create(['name' => 'General Medical Clinic – Doctor',   'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcDoc->id]);
-        $vCsthGmcClk  = UnitView::create(['name' => 'General Medical Clinic – Clerk',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcClk->id]);
-        $vCsthGmcNrs  = UnitView::create(['name' => 'General Medical Clinic – Nurse',    'unit_id' => $csthGmc->id, 'view_template_id' => $vtGmcNrs->id]);
-        $vCsthGpPhar  = UnitView::create(['name' => 'General Pharmacy – Pharmacist',    'unit_id' => $csthGp->id,  'view_template_id' => $vtGpPhar->id]);
-        $vCsthGpClk   = UnitView::create(['name' => 'General Pharmacy – Clerk',         'unit_id' => $csthGp->id,  'view_template_id' => $vtGpClk->id]);
-
-        $unitViews = compact(
-            'vThkGmcDoc', 'vThkGmcClk', 'vThkGmcNrs',
-            'vThkDcDoc',  'vThkDcClk',  'vThkDcNrs',
-            'vThkGiDoc',  'vThkGiClk',  'vThkGiNrs',
-            'vThkGpDoc',  'vThkGpPhar', 'vThkGpClk',
-            'vThkOrthoDoc', 'vThkOrthoNrs',
-            'vBhaGmcDoc', 'vBhaGmcClk', 'vBhaGmcNrs',
-            'vBhaGpPhar', 'vBhaGpClk',
-            'vCsthGmcDoc','vCsthGmcClk','vCsthGmcNrs',
-            'vCsthGpPhar','vCsthGpClk'
-        );
-
-        $this->command->info('Institution hierarchy, units and views created.');
+        $this->command->info('Institution hierarchy, units and views created.'
+            . ($skipped ? ' Skipped (module not installed): ' . implode(', ', array_keys($skipped)) . '.' : ''));
 
         return [$institutions, $units, $unitViews];
     }
@@ -236,6 +241,11 @@ class DemoSeeder extends Seeder
         ];
 
         foreach ($defs as $d) {
+            // Staff of a unit whose module is not installed are skipped with it.
+            if (! isset($units[$d['unit']]) || ! isset($unitViews[$d['view']])) {
+                continue;
+            }
+
             $user = User::create([
                 'name'            => $d['name'],
                 'email'           => $d['email'],
@@ -277,13 +287,15 @@ class DemoSeeder extends Seeder
             ]);
 
             foreach ($d['units'] as $u) {
-                $user->units()->attach($units[$u]->id);
+                if (isset($units[$u])) {
+                    $user->units()->attach($units[$u]->id);
+                }
             }
 
             $users[$d['key']] = $user;
         }
 
-        $this->command->info('Users created and assigned (' . count($defs) . ' clinical, ' . count($unitAdminDefs) . ' unit admins).');
+        $this->command->info('Users created and assigned (' . (count($users) - count($unitAdminDefs)) . ' clinical, ' . count($unitAdminDefs) . ' unit admins).');
 
         return $users;
     }
@@ -736,75 +748,7 @@ class DemoSeeder extends Seeder
         $this->command->info('5 patients with 5 OPD + 5 clinic visits each created (THK General Medical Clinic).');
     }
 
-    // -------------------------------------------------------------------------
-    // 7. PHARMACY DATA
-    // -------------------------------------------------------------------------
-
-    private function seedPharmacyData(array $unitViews, array $users): void
-    {
-        $view      = $unitViews['vThkGpPhar'];  // GP OPD – Pharmacist (THK)
-        $pharmacist = $users['thkGpPhar'];
-        $now        = Carbon::now();
-
-        $stocks = [
-            ['drug' => 'Metformin',      'initial' => 1000, 'remaining' => 680, 'expiry' => '2027-06-30', 'threshold' => 100],
-            ['drug' => 'Amlodipine',     'initial' => 500,  'remaining' => 312, 'expiry' => '2027-03-31', 'threshold' => 50],
-            ['drug' => 'Atorvastatin',   'initial' => 600,  'remaining' => 445, 'expiry' => '2027-09-30', 'threshold' => 60],
-            ['drug' => 'Losartan',       'initial' => 400,  'remaining' => 195, 'expiry' => '2026-12-31', 'threshold' => 50],
-            ['drug' => 'Omeprazole',     'initial' => 800,  'remaining' => 520, 'expiry' => '2027-04-30', 'threshold' => 80],
-            ['drug' => 'Aspirin',        'initial' => 1000, 'remaining' => 834, 'expiry' => '2027-06-30', 'threshold' => 100],
-            ['drug' => 'Paracetamol',    'initial' => 1200, 'remaining' => 940, 'expiry' => '2027-08-31', 'threshold' => 100],
-            ['drug' => 'Salbutamol',     'initial' => 50,   'remaining' => 28,  'expiry' => '2026-11-30', 'threshold' => 10],
-            ['drug' => 'Amoxicillin',    'initial' => 300,  'remaining' => 42,  'expiry' => '2026-10-31', 'threshold' => 30],  // low stock
-            ['drug' => 'Levothyroxine',  'initial' => 200,  'remaining' => 148, 'expiry' => '2027-02-28', 'threshold' => 20],
-        ];
-
-        foreach ($stocks as $s) {
-            $stock = PharmacyStock::create([
-                'unit_view_id'       => $view->id,
-                'drug_name'          => $s['drug'],
-                'initial_amount'     => $s['initial'],
-                'remaining'          => $s['remaining'],
-                'expiry_date'        => $s['expiry'],
-                'is_out_of_stock'    => false,
-                'low_stock_threshold'=> $s['threshold'],
-                'created_by'         => $pharmacist->id,
-                'updated_by'         => $pharmacist->id,
-            ]);
-
-            PharmacyRestockLog::create([
-                'unit_view_id' => $view->id,
-                'stock_id'     => $stock->id,
-                'drug_name'    => $s['drug'],
-                'action'       => 'new_stock',
-                'amount'       => $s['initial'],
-                'expiry_date'  => $s['expiry'],
-                'notes'        => 'Initial stock entry',
-                'performed_by' => $pharmacist->id,
-            ]);
-        }
-
-        // One restock for Amoxicillin (was low)
-        $amoxStock = PharmacyStock::where('unit_view_id', $view->id)
-            ->where('drug_name', 'Amoxicillin')
-            ->first();
-
-        if ($amoxStock) {
-            $amoxStock->increment('remaining', 200);
-            $amoxStock->increment('initial_amount', 200);
-
-            PharmacyRestockLog::create([
-                'unit_view_id' => $view->id,
-                'stock_id'     => $amoxStock->id,
-                'drug_name'    => 'Amoxicillin',
-                'action'       => 'restock',
-                'amount'       => 200,
-                'expiry_date'  => '2027-03-31',
-                'notes'        => 'Emergency restock — stock running low',
-                'performed_by' => $pharmacist->id,
-            ]);
-        }
-
-        $this->command->info('Pharmacy stock and restock logs created (THK GP OPD).');
-    }
+    // Pharmacy demo data ships with the GP module (GpDemoSeeder), ortho cases
+    // with the ORTHO module (OrthoDemoSeeder) — both run from the module loop
+    // in run() when their module is enabled.
 }

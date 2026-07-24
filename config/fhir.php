@@ -74,8 +74,9 @@ return [
         'Procedure' => [
             'scope'       => 'procedure.read',
             'source'      => 'surgery_cases',
-            'description' => 'The arthroplasty register (THR/TKR/TSR).',
+            'description' => 'The arthroplasty register (THR/TKR/TSR). Provided by the ORTHO module; served only while it is enabled.',
             'search'      => ['patient' => 'reference'],
+            'module'      => 'ortho',
         ],
 
         'Organization' => [

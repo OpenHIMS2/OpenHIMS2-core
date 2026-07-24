@@ -10,7 +10,6 @@ use App\Models\Institution;
 use App\Models\Investigation;
 use App\Models\Patient;
 use App\Models\PatientAllergy;
-use App\Models\SurgeryCase;
 use App\Models\VisitDrug;
 use App\Support\Fhir\Bundle;
 use App\Support\Fhir\Mapper;
@@ -43,7 +42,12 @@ class FhirController extends Controller
      */
     public function metadata()
     {
-        $resources = collect(config('fhir.resources'))->map(fn (array $r, string $type) => [
+        // Module-provided resources (Procedure, ...) are advertised only while
+        // their module is enabled — the CapabilityStatement must not promise
+        // endpoints that would 404.
+        $resources = collect(config('fhir.resources'))
+            ->filter(fn (array $r, string $type) => empty($r['module']) || $this->moduleResource($type) !== null)
+            ->map(fn (array $r, string $type) => [
             'type'              => $type,
             'interaction'       => [['code' => 'read'], ['code' => 'search-type']],
             'searchParam'       => collect($r['search'] ?? [])->map(fn ($t, $n) => [
@@ -159,8 +163,14 @@ class FhirController extends Controller
             $resources[] = $this->mapper->bloodPressure($bp);
         }
 
-        foreach (SurgeryCase::where('patient_id', $id)->get() as $case) {
-            $resources[] = $this->mapper->procedure($case);
+        // Module-provided resources contribute their part of the record too —
+        // procedures from the ORTHO register, when that module is enabled.
+        foreach (array_keys(config('modules.runtime.fhir_resources', [])) as $type) {
+            $mapper = $this->moduleResource($type);
+
+            if ($mapper && method_exists($mapper, 'forPatient')) {
+                $resources = array_merge($resources, $mapper->forPatient($id));
+            }
         }
 
         return Bundle::collection($resources);
@@ -279,26 +289,26 @@ class FhirController extends Controller
         return $this->bundle($request, $query->orderBy('id'), fn (PatientAllergy $a) => $this->mapper->allergyIntolerance($a));
     }
 
-    // ── Procedure ────────────────────────────────────────────────────────────
+    // ── Procedure (provided by the ORTHO module) ─────────────────────────────
 
     public function procedures(Request $request)
     {
-        $query = SurgeryCase::query();
+        $mapper = $this->moduleResource('Procedure');
 
-        if ($patient = $this->patientParam($request)) {
-            $query->where('patient_id', $patient);
-        }
-
-        return $this->bundle($request, $query->orderBy('id'), fn (SurgeryCase $c) => $this->mapper->procedure($c));
+        return $mapper
+            ? $mapper->search($request)
+            : OperationOutcome::error(404, 'not-supported',
+                'Procedure is not supported on this server — the module providing it is not installed or is disabled.');
     }
 
     public function procedure(string $id)
     {
-        $case = SurgeryCase::find($id);
+        $mapper = $this->moduleResource('Procedure');
 
-        return $case
-            ? $this->resource($this->mapper->procedure($case))
-            : OperationOutcome::notFound('Procedure', $id);
+        return $mapper
+            ? $mapper->read($id)
+            : OperationOutcome::error(404, 'not-supported',
+                'Procedure is not supported on this server — the module providing it is not installed or is disabled.');
     }
 
     // ── Organization ─────────────────────────────────────────────────────────
@@ -339,6 +349,14 @@ class FhirController extends Controller
     }
 
     // ── Shared plumbing ──────────────────────────────────────────────────────
+
+    /** The mapper a module registered for a FHIR resource type, or null. */
+    private function moduleResource(string $type): ?object
+    {
+        $entry = config("modules.runtime.fhir_resources.{$type}");
+
+        return $entry ? app($entry['mapper']) : null;
+    }
 
     /** Accepts both `patient=5` and FHIR's reference form `patient=Patient/5`. */
     private function patientParam(Request $request): ?string

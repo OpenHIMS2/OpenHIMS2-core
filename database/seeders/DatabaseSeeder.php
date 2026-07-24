@@ -2,19 +2,18 @@
 
 namespace Database\Seeders;
 
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
     /**
-     * Seed the application's database.
+     * Core-only seeding — safe on a bare install with no modules present.
+     * Module data (templates, demo rows) is seeded by the module installer.
      */
     public function run(): void
     {
         $this->call([
-            UnitTemplateSeeder::class,
-            ViewTemplateSeeder::class,
+            CoreTemplateSeeder::class,
             AdminSeeder::class,
             TerminologyCategorySeeder::class,
             PresentingComplaintSeeder::class,

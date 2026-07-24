@@ -1,0 +1,24 @@
+{
+    "code": "gi",
+    "name": "General Inward",
+    "version": "1.0.0",
+    "description": "Inward (ward) views on the core patient queue, visit notes, vitals and prescribing — a views-only module with no tables or PHP of its own.",
+    "requires": { "core": ">=2.0.0" },
+    "unit_template": {
+        "code": "GI",
+        "name": "General Inward",
+        "capabilities": ["queue", "prescribing", "bp_trends", "inv_charts"]
+    },
+    "view_templates": [
+        { "code": "gi-doctor", "name": "GI - Doctor View", "blade_path": "clinical.gi.doctor" },
+        { "code": "gi-clerk",  "name": "GI - Clerk View",  "blade_path": "clinical.gi.clerk" },
+        { "code": "gi-nurse",  "name": "GI - Nurse View",  "blade_path": "clinical.gi.nurse" }
+    ],
+    "copies": {
+        "views": "resources/views/clinical/gi"
+    },
+    "seeders": [],
+    "api": { "endpoints": [], "consumes": [] },
+    "terminology": [],
+    "reports": []
+}

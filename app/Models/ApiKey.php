@@ -29,7 +29,7 @@ class ApiKey extends Model
     ];
 
     protected $fillable = [
-        'name', 'key_prefix', 'key_hash', 'scopes',
+        'name', 'key_prefix', 'key_hash', 'scopes', 'type', 'module_id',
         'institution_id', 'expires_at', 'revoked_at', 'created_by',
     ];
 
@@ -43,6 +43,11 @@ class ApiKey extends Model
     public function institution(): BelongsTo
     {
         return $this->belongsTo(Institution::class);
+    }
+
+    public function module(): BelongsTo
+    {
+        return $this->belongsTo(Module::class);
     }
 
     public function creator(): BelongsTo

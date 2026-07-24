@@ -33,7 +33,13 @@ class ViewManagementController extends Controller
             $unitViews    = UnitView::where('unit_id', $request->unit_id)
                 ->with('viewTemplate')
                 ->get();
+            // A unit only offers views from its own template, and never from a
+            // disabled module.
             $viewTemplates = ViewTemplate::where('unit_template_id', $selectedUnit->unit_template_id)
+                ->where(function ($q) {
+                    $q->whereNull('module_id')
+                      ->orWhereHas('module', fn ($m) => $m->where('status', 'enabled'));
+                })
                 ->orderBy('name')
                 ->get();
         }
@@ -51,6 +57,9 @@ class ViewManagementController extends Controller
             'unit_id'          => 'required|exists:units,id',
             'view_template_id' => 'required|exists:view_templates,id',
         ]);
+
+        $template = ViewTemplate::findOrFail($request->view_template_id);
+        abort_unless($template->isAvailable(), 422, 'This view template belongs to a module that is not enabled.');
 
         UnitView::create($request->only(['name', 'unit_id', 'view_template_id']));
 

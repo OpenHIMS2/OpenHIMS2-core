@@ -15,7 +15,15 @@ class UnitManagementController extends Controller
         $rootInstitutions    = Institution::whereNull('parent_id')->with('allChildren')->orderBy('name')->get();
         $selectedInstitution = null;
         $units               = collect();
-        $unitTemplates       = UnitTemplate::orderBy('name')->get();
+
+        // Only core templates and templates of enabled modules can be
+        // instantiated — a disabled module's template must not gain new units.
+        $unitTemplates = UnitTemplate::where(function ($q) {
+                $q->whereNull('module_id')
+                  ->orWhereHas('module', fn ($m) => $m->where('status', 'enabled'));
+            })
+            ->orderBy('name')
+            ->get();
 
         if ($request->institution_id) {
             $selectedInstitution = Institution::findOrFail($request->institution_id);
@@ -36,6 +44,9 @@ class UnitManagementController extends Controller
             'institution_id'   => 'required|exists:institutions,id',
             'unit_template_id' => 'required|exists:unit_templates,id',
         ]);
+
+        $template = UnitTemplate::findOrFail($request->unit_template_id);
+        abort_unless($template->isAvailable(), 422, 'This template belongs to a module that is not enabled.');
 
         Unit::create($request->only(['name', 'unit_number', 'institution_id', 'unit_template_id']));
 
