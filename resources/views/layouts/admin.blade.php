@@ -86,6 +86,10 @@
                    class="nav-link {{ request()->routeIs('admin.modules*') ? 'active' : '' }}">
                     <i class="bi bi-puzzle-fill me-2"></i>Modules
                 </a>
+                <a href="{{ route('admin.components.index') }}"
+                   class="nav-link {{ request()->routeIs('admin.components*') ? 'active' : '' }}">
+                    <i class="bi bi-boxes me-2"></i>Components
+                </a>
                 <a href="{{ route('admin.unit-templates.index') }}"
                    class="nav-link {{ request()->routeIs('admin.unit-templates*') ? 'active' : '' }}">
                     <i class="bi bi-grid-3x3-gap-fill me-2"></i>Unit Templates

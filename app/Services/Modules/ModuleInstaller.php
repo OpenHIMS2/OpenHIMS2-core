@@ -15,6 +15,7 @@ use App\Models\ViewTemplate;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Executes a module install: copies the package's files into the app, runs its
@@ -248,6 +249,11 @@ class ModuleInstaller
             'routes'     => 'routes/web.php',
             'migrations' => 'database/migrations',
             'seeders'    => 'database/seeders',
+            // Reusable components sit outside resources/views so the `views`
+            // copy does not also sweep them into clinical/<code>/. The tag
+            // <x-ohims.{slug} /> resolves by path, so they must land in
+            // resources/views/components/ohims to be callable at all.
+            'components' => 'components',
         ];
 
         $pairs = [];
@@ -403,5 +409,16 @@ class ModuleInstaller
         $this->registry->bustCache();
         Artisan::call('route:clear');
         Artisan::call('view:clear');
+
+        // The component catalogue tracks module manifests, so install, enable,
+        // disable and uninstall all change it: a module's own components appear
+        // or vanish, and its blades' call sites come and go with them. Failing
+        // here must not fail the install — the catalogue is rebuildable.
+        try {
+            app(\App\Services\Components\ComponentRegistry::class)->sync();
+            app(\App\Services\Components\ComponentScanner::class)->sync();
+        } catch (\Throwable $e) {
+            Log::warning('Component sync after module change failed: ' . $e->getMessage());
+        }
     }
 }

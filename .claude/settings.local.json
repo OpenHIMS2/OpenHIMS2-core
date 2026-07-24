@@ -61,7 +61,15 @@
       "Bash(xargs echo \"unit-admin routes:\")",
       "Skill(dataviz)",
       "Bash(echo \"exit: $?\")",
-      "Bash(echo \"EXIT:$?\")"
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(sed -i 's/@json\\($allInvData\\)/@json\\($invData\\)/' investigations.blade.php)",
+      "Bash(sed -i 's/@if\\($visit->status !== '\\\\''visited'\\\\''\\)/@unless\\($invReadonly\\)/' investigations.blade.php)",
+      "Bash(sed -i 's/@if\\($visit->status !== '\\\\''visited'\\\\''\\)<th style=\"width:8%\"><\\\\/th>@endif/@unless\\($drugReadonly\\)<th style=\"width:8%\"><\\\\/th>@endunless/' clinic-drugs.blade.php)",
+      "Bash(sed -i 's/@if\\($visit->status !== '\\\\''visited'\\\\''\\)$/@unless\\($drugReadonly\\)/' clinic-drugs.blade.php)",
+      "Bash(python -)",
+      "Bash(sed -n '208,306p' patient-registration.blade.php)",
+      "Read(//c/Users/HP/AppData/Local/Temp/claude/H--xampp-htdocs-OpenHIMS2-core/87dc2799-56fa-4db5-bee2-71db70a8b55d/scratchpad/**)",
+      "Bash(git checkout *)"
     ]
   }
 }

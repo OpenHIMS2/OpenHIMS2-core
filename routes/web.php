@@ -44,6 +44,13 @@ Route::prefix('admin')->middleware('admin')->name('admin.')->group(function () {
     Route::post('modules/{code}/disable', [\App\Http\Controllers\Admin\ModuleController::class, 'disable'])->name('modules.disable');
     Route::post('modules/{code}/uninstall', [\App\Http\Controllers\Admin\ModuleController::class, 'uninstall'])->name('modules.uninstall');
 
+    // Components — the reusable clinical blocks, their props and their call sites
+    Route::get('components',                  [\App\Http\Controllers\Admin\ComponentController::class, 'index'])  ->name('components.index');
+    Route::post('components/sync',            [\App\Http\Controllers\Admin\ComponentController::class, 'sync'])   ->name('components.sync');
+    Route::get('components/{code}',           [\App\Http\Controllers\Admin\ComponentController::class, 'show'])   ->name('components.show');
+    Route::post('components/{code}/enable',   [\App\Http\Controllers\Admin\ComponentController::class, 'enable']) ->name('components.enable');
+    Route::post('components/{code}/disable',  [\App\Http\Controllers\Admin\ComponentController::class, 'disable'])->name('components.disable');
+
     // Hierarchy management
     Route::resource('hierarchy', HierarchyController::class)->only(['index', 'store', 'update', 'destroy']);
 
@@ -167,6 +174,12 @@ Route::prefix('clinical')->middleware('clinical')->name('clinical.')->group(func
     Route::post('/{unitView}/register',              [PatientController::class, 'store'])          ->name('patients.store');
     Route::post('/{unitView}/add-to-queue/{patient}',[PatientController::class, 'addToQueue'])     ->name('patients.add-to-queue');
     Route::post('/{unitView}/check-duplicate',       [PatientController::class, 'checkDuplicate']) ->name('patients.check-duplicate');
+    // Pure registration — a patient with no attendance. Any module can link to
+    // this page; `?return=` brings the clerk back where they came from.
+    // MUST precede patients/{patient}/edit so `new` is not read as an id.
+    Route::get('/{unitView}/patients/new',            [PatientController::class, 'createPatientOnly'])->name('patients.new');
+    Route::post('/{unitView}/patients',               [PatientController::class, 'storePatientOnly']) ->name('patients.register');
+
     Route::get('/{unitView}/patients',                   [PatientController::class, 'patientList'])  ->name('patients.list');
     Route::get('/{unitView}/today-queue',                [PatientController::class, 'todayQueue'])   ->name('patients.today-queue');
     Route::get('/{unitView}/gmc-queue',                  [PatientController::class, 'gmcQueue'])     ->name('gmc.queue');

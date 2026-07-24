@@ -23,6 +23,7 @@ class DatabaseSeeder extends Seeder
             DiagnosisSeeder::class,
             ExaminationFindingSeeder::class,
             InvestigationSeeder::class,
+            ComponentSeeder::class,
         ]);
     }
 }

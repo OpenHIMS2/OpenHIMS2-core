@@ -32,7 +32,11 @@ php artisan module:install ortho     # dc / gi / office likewise
 # 5. Mirror the RxNorm concept list (needed before drugs can be coded)
 php artisan rxnorm:sync
 
-# 6. Serve (or use XAMPP at http://localhost/OpenHIMS2-core — the root .htaccess
+# 6. Re-scan the reusable components after editing a blade that calls one
+#    (the seeder and the module installer already do this for you)
+php artisan components:sync
+
+# 7. Serve (or use XAMPP at http://localhost/OpenHIMS2-core — the root .htaccess
 #    rewrites into public/, so no /public in the URL)
 php artisan serve
 ```
@@ -76,6 +80,14 @@ modules          (id, code, name, version, manifest JSON, status enabled|disable
                   installed_at/by, api_key_id)   ← no row = not installed
 module_migrations(module_id, migration, batch)   ← per-module ledger for the admin UI
 module_files     (module_id, source, target)     ← audit of copied files
+patients         (the common registration record — name/identifiers/telecom/address/
+                  maritalStatus/language/contact, laid out against FHIR R4 Patient;
+                  institution_id + registered_unit_id/by/at = managingOrganization
+                  + provenance. Holds nothing visit-shaped.)
+components       (id, code, slug, name, view, props/requires/capabilities/routes JSON,
+                  module_id NULL=core, status enabled|disabled)  ← reusable UI blocks
+component_usages (component_id, module_code, view_name, blade_path, short_code,
+                  box_label, terminology_category)   ← DERIVED, rewritten by the scanner
 unit_templates   (id, name, code, module_id NULL=core, capabilities JSON, is_system)
 view_templates   (id, name, code, blade_path, unit_template_id, module_id)
 units            (id, name, institution_id, unit_template_id)
@@ -110,6 +122,68 @@ Module-owned tables (`pharmacy_stock`, `prescription_dispensings`,
 ### Frontend
 
 All CSS/JS served from **local files** in `public/vendor/bootstrap/` and `public/vendor/bootstrap-icons/`. No Vite build. Re-run `php artisan app:publish-assets` to update after `npm install`.
+
+### Reusable Components
+
+Six clinical blocks exist once and are called by tag, not reimplemented per view.
+Browsable at `/admin/components`; full guide in `docs/COMPONENTS.md`.
+
+| Short code | Tag | Block |
+|---|---|---|
+| `PT-REG` | `<x-ohims.patient-registration />` | personal details + duplicate check + guardian branch |
+| `BP-VITAL` | `<x-ohims.blood-pressure />` | BP capture, chart/table toggle across visits |
+| `INV-LAB` | `<x-ohims.investigations />` | results grouped by test, chart per group |
+| `DRG-CLINIC` | `<x-ohims.clinic-drugs />` | standing chart + change list + visit summary |
+| `DRG-MGMT` | `<x-ohims.management-drugs />` | this visit's prescription + pharmacy availability |
+| `TERM-BOX` | `<x-ohims.terminology-input />` | tag input bound to one terminology category |
+
+- **A component owns only what is the same in every unit.** `PT-REG` is *personal details
+  only* — who the patient is. Visit category, OPD number and admission vitals describe an
+  **attendance**, which each unit template means differently (a pharmacy has no visit
+  category, a surgical register no OPD number), so they stay with the caller and are passed
+  into the component's **slot**, rendering as a second column inside the same form. No slot
+  → personal details full width, which is what the edit page wants. The general rule: when
+  a `showX` flag appears to switch a block off for one caller, that block wants to be a slot.
+- **Registering ≠ admitting.** `/clinical/{unitView}/patients/new`
+  (`clinical.patients.new`) is PT-REG alone: it writes the patient and **creates no visit
+  and no queue entry**. Any module links to it, optionally with `?return=/some/path` to get
+  the clerk back — a site-relative path only, or the parameter would be an open redirect.
+  Success flashes `registered_patient_id`. `institution_id` / `registered_unit_id` /
+  `registered_by` / `registered_at` are stamped once at creation and never rewritten by a
+  later edit: correcting a name from another unit does not move where the patient was
+  registered. Still exactly one `patients` table — a patient registered at the pharmacy is
+  the same patient the clinic sees.
+- **The registration record is FHIR R4 Patient, column by column.** `config/patients.php`
+  holds the coded value sets (administrative-gender, HL7 v3 MaritalStatus, HL7 v3 RoleCode
+  for the guardian relationship, BCP-47 for language) and is read by *both* the form's
+  `<option>` lists and `Mapper::patient()`, so an option and the code it exports cannot
+  drift. The mapper never invents a code — an unrecorded relationship emits `text` with no
+  `coding` — and never emits an element nobody filled in, including an address carrying only
+  the defaulted country. Only name, gender and address are required; the rest sit in an
+  *Additional details* disclosure, because an uncoded patient is a valid patient.
+- **The blades call, they do not implement.** `clinical/gmc/doctor/visit.blade.php` went
+  from 4046 lines to ~670: what is left is the patient header, the allergy list and the
+  End Visit action. Everything clinical is a tag. Fix the component, not the page.
+- **`config/components.php` is the source of truth** for the core's components (as
+  `config/fhir.php` is for the API surface); a module adds its own through the
+  `components` key of its manifest, with the blade copied from `modules/<CODE>/components/`
+  to `resources/views/components/ohims/` by a `copies` entry.
+- **Usage is discovered, not declared.** `ComponentScanner` reads the blades for
+  `<x-ohims.* />` and rewrites `component_usages` wholesale — a hand-edited row is
+  overwritten by the next scan. Blade comments are stripped first, so a tag named in a
+  comment is documentation, not a call site. Module views are read from the **package**,
+  never from the installer's copies. `php artisan components:sync` (or the Rescan button);
+  `ModuleInstaller::refresh()` runs it on install/enable/disable/uninstall.
+- **`TERM-BOX` gets one row per input box, not per view** — each call site passes its own
+  `code`, `label` and `category`, which is what makes the admin table read
+  *id · module · input box · terminology table · short code*. Write one tag per box; a
+  `@foreach` over boxes collapses five entries into one row of unresolved expressions.
+- **Disabled ≠ removed.** A disabled component (or one owned by a disabled module) renders
+  nothing while its tags stay in the blades. It cannot be disabled while an enabled
+  component depends on it.
+- **DRG-MGMT asks GP for stock over `ModuleApi::callSoft`**, never by querying
+  `pharmacy_stock` — a direct cross-boundary query fatals the moment GP is uninstalled and
+  its tables are dropped. No pharmacy, no availability column; prescribing is unaffected.
 
 ### Installable Modules
 

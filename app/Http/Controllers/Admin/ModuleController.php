@@ -112,6 +112,7 @@ class ModuleController extends Controller
             'migrations' => 'database/migrations',
             'seeders'    => 'database/seeders',
             'views'      => 'resources/views',
+            'components' => 'components',
             'routes'     => 'routes',
             'src'        => 'src',
         ];
