@@ -1,4 +1,4 @@
-# OpenHIMS2 — Open Health Information Management System
+# OpenHIMS2 — Open Health Information Management System.
 
 A free, open-source Health Information Management System built with **Laravel 10** and **MySQL**. Designed for multi-clinic hospital networks, it supports patient registration, clinical workflows (Doctor → Nurse → Pharmacist), drug prescriptions, pharmacy stock management, medical terminology autocomplete, and a fully dynamic clinical page builder.
 
