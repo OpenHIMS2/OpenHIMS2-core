@@ -1,176 +1,126 @@
-# OpenHIMS2 — Open Health Information Management System.
+# OpenHIMS2 — Open Health Information Management System
 
-A free, open-source Health Information Management System built with **Laravel 10** and **MySQL**. Designed for multi-clinic hospital networks, it supports patient registration, clinical workflows (Doctor → Nurse → Pharmacist), drug prescriptions, pharmacy stock management, medical terminology autocomplete, and a fully dynamic clinical page builder.
+A free, open-source Health Information Management System built with **Laravel 10** and **MySQL**,
+designed for multi-clinic hospital networks.
 
-**OpenHIMS2 is built to interoperate.** Clinical concepts are bound to international standards — drugs to **RxNorm**, diagnoses to **ICD-10-CM**, investigations to **LOINC** — and exposed through a **FHIR R4 API** that other hospital systems (**HHIMS**, **OpenMRS**, any HIS) can read directly. See [Interoperability & the FHIR API](#interoperability--the-fhir-api).
+Four things set it apart, and this README is organised around them:
 
----
+| | Pillar | In one line |
+|---|---|---|
+| 🔗 | **[Interoperability](#-interoperability--the-fhir-api)** | A read-only **FHIR R4 API** any other HIS can pull from — HHIMS, OpenMRS, anything |
+| 🏷 | **[Standards Coding](#-standards-coding)** | Drugs to **RxNorm**, diagnoses to **ICD-10-CM**, investigations to **LOINC** — so records mean the same thing outside this system |
+| 🧩 | **[Module System](#-the-module-system)** | Every clinic type beyond the core is an **installable package** you add and remove from the admin UI |
+| 🧱 | **[Component System](#-the-component-system)** | Clinical blocks exist **once** and are called by short code, not copy-pasted into each view |
 
-## Table of Contents
-
-1. [Features](#features)
-2. [Requirements](#requirements)
-3. [Installation](#installation)
-4. [First-Time Setup (Admin)](#first-time-setup-admin)
-   - [1. Create Institutions](#1-create-institutions)
-   - [2. Create Units](#2-create-units)
-   - [3. Create Unit Views](#3-create-unit-views)
-   - [4. Create Users & Assign Views](#4-create-users--assign-views)
-   - [5. Manage Drugs & Defaults](#5-manage-drugs--defaults)
-   - [6. Manage Terminology](#6-manage-terminology)
-5. [**Interoperability & the FHIR API**](#interoperability--the-fhir-api)
-   - [Standards Coding](#standards-coding)
-   - [Issuing an API Key](#issuing-an-api-key)
-   - [FHIR Endpoints](#fhir-endpoints)
-   - [Connecting OpenMRS](#connecting-openmrs)
-   - [Connecting HHIMS](#connecting-hhims)
-   - [Connecting any other HIS](#connecting-any-other-his)
-6. [Daily Clinical Use](#daily-clinical-use)
-   - [Clerk Workflow](#clerk-workflow)
-   - [Doctor Workflow](#doctor-workflow)
-   - [Nurse Workflow](#nurse-workflow)
-   - [Pharmacist Workflow](#pharmacist-workflow)
-7. [Advanced: Custom Unit Templates](#advanced-custom-unit-templates)
-8. [Advanced: Custom View Templates & Clinical Pages](#advanced-custom-view-templates--clinical-pages)
-9. [Advanced: Custom Terminology Boxes](#advanced-custom-terminology-boxes)
-10. [Advanced: Using Terminology in Blade Views](#advanced-using-terminology-in-blade-views)
-11. [Database Schema](#database-schema)
-12. [Testing](#testing)
-13. [License](#license)
+> 🖼 **Screenshot:** Clinical dashboard · `docs/images/hero-dashboard.png`
 
 ---
 
-## Features
+> **About the image placeholders.** Every `🖼 Screenshot:` line below marks a reserved spot.
+> Drop the image at the suggested path and replace the line with
+> `![Caption](docs/images/name.png)`. No images are bundled with this repository.
 
-### Interoperability
+---
 
-- **FHIR R4 API** — nine resources (Patient, Encounter, Condition, Observation, MedicationRequest, AllergyIntolerance, Procedure, Organization, Medication) served at `/fhir`
-- **`$everything`** — pull a patient's entire record in one Bundle
-- **Standards coding** — RxNorm for drugs, ICD-10-CM for diagnoses, LOINC for investigations and vitals
-- **API key management** — scoped, hashed, revocable keys issued from the admin panel
-- **Self-documenting** — a live FHIR CapabilityStatement at `/fhir/metadata`, plus an in-app integration guide
+## Contents
 
-### Clinical
-
-- Multi-clinic, multi-institution hierarchy
-- Role-based access: Admin and Clinical staff
-- Patient registration with duplicate detection (NIC / mobile)
-- Queue management per clinic per day
-- Doctor visit notes: complaints, history, examination, investigations, drugs, allergies, BP readings
-- Orthopaedic arthroplasty register (THR/TKR/TSR) with permanent registration numbers
-- Pharmacist stock management with low-stock alerts and expiry tracking
-- Prescription dispensing with audit trail
-
-### Extensibility
-
-- **Dynamic Unit Templates** — add custom clinic types from the admin UI (no code changes)
-- **Dynamic View Templates** — add custom clinical views from the admin UI; blade file auto-scaffolded with full developer guide
-- **Dynamic Terminology Boxes** — add custom terminology categories from the admin UI; slug immediately usable in clinical pages
-- Medical terminology autocomplete (19 built-in + unlimited custom categories)
-- Drug name master list with dose/frequency defaults
-- Clinic confirmation letters and monthly reports
-- Fully local frontend (Bootstrap 5 + Bootstrap Icons, no CDN dependency)
+1. [Requirements](#requirements)
+2. [Installation](#installation)
+3. [First Run](#first-run)
+4. [🔗 Interoperability — the FHIR API](#-interoperability--the-fhir-api)
+5. [🏷 Standards Coding](#-standards-coding)
+6. [🧩 The Module System](#-the-module-system)
+7. [🧱 The Component System](#-the-component-system)
+8. [Patient Registration](#patient-registration)
+9. [Admin Setup](#admin-setup)
+10. [Daily Clinical Use](#daily-clinical-use)
+11. [Reports](#reports)
+12. [Database Schema](#database-schema)
+13. [Testing](#testing)
+14. [Troubleshooting](#troubleshooting)
+15. [License](#license)
 
 ---
 
 ## Requirements
 
-| Component | Version |
-|-----------|---------|
+| | Version |
+|---|---|
 | PHP | 8.1+ |
 | Laravel | 10.x |
 | MySQL / MariaDB | 10.4+ |
-| Node.js | 16+ (for `npm install` only) |
 | Composer | 2.x |
+| Node.js | 16+ (for `npm install` only — there is no Vite build) |
 
 **Recommended:** XAMPP (Apache + MySQL + PHP bundled).
+
+All CSS and JS are served from local files in `public/vendor/`. Nothing is fetched from a CDN
+at runtime, so the system works on an air-gapped hospital network.
 
 ---
 
 ## Installation
 
-### Option A — Fresh Laravel Install (Recommended)
-
 ```bash
-# 1. Clone the repository
-git clone https://github.com/your-org/openhims2.git
-cd openhims2
-
-# 2. Install PHP dependencies
+# 1. Clone and install
+git clone https://github.com/madusankabibile/OpenHIMS2-core.git
+cd OpenHIMS2-core
 composer install
 
-# 3. Install frontend dependencies (Bootstrap + Icons)
+# 2. Frontend assets (copied to public/vendor/ — no build step)
 npm install bootstrap bootstrap-icons
-
-# 4. Copy Bootstrap to public/vendor/ (no Vite build needed)
 php artisan app:publish-assets
 
-# 5. Create your environment file
+# 3. Environment
 cp .env.example .env
 php artisan key:generate
 
-# 6. Configure your database in .env
-#    DB_DATABASE=phims
+# 4. Point .env at your database
+#    DB_DATABASE=openhims2
 #    DB_USERNAME=root
 #    DB_PASSWORD=
+#    APP_URL=http://localhost/OpenHIMS2-core
 
-# 7. Run migrations and seed default data
+# 5. Migrate and seed the CORE (admin user, GMC template, terminology, components)
 php artisan migrate:fresh --seed
 
-# 8. Mirror the RxNorm drug dictionary (needed before drugs can be coded)
-php artisan rxnorm:sync
-# → Mirrored 23401 RxNorm concepts.
+# 6. Install whichever modules this deployment needs
+php artisan module:install gp --enable
+php artisan module:install ortho --enable      # dc / gi / office likewise
 
-# 9. Start the development server
-php artisan serve
-# → http://127.0.0.1:8000
+# 7. Mirror the RxNorm concept list (needed before drugs can be coded)
+php artisan rxnorm:sync
+
+# 8. Serve
+php artisan serve                              # → http://127.0.0.1:8000
 ```
 
-### Option B — Using XAMPP (Windows)
+### Using XAMPP
+
+Place the project in `htdocs/` and browse to `http://localhost/OpenHIMS2-core` — **no `/public`
+in the URL.** A root `.htaccess` rewrites into `public/`, and `public/index.php` corrects the
+base path Apache reports. Old `/public/...` links are permanently redirected. Only `public/`
+is web-exposed; `.env`, `vendor/` and `storage/` stay unreachable.
+
+> Set `APP_URL` to match the folder name exactly. A mismatch does not break browsing — you
+> type the real path — but every absolute URL Laravel generates will be wrong, including
+> redirects.
+
+### Importing `database.sql`
+
+`database.sql` carries the full schema plus demo data.
 
 ```bash
-# Place project in H:\xampp\htdocs\openhims2
-# Access via: http://localhost/openhims2      ← note: no /public
-
-# In .env set:
-# APP_URL=http://localhost/openhims2
-# DB_HOST=127.0.0.1
-# DB_DATABASE=phims
-# DB_USERNAME=root
-# DB_PASSWORD=
-
-composer install
-npm install bootstrap bootstrap-icons
-php artisan app:publish-assets
-php artisan migrate:fresh --seed
-php artisan rxnorm:sync
-```
-
-> **No `/public` in the URL.** A root `.htaccess` rewrites requests into `public/`, and
-> `public/index.php` corrects the base path Apache reports. Old `/public/...` links are
-> permanently redirected to the clean URL. Only `public/` is web-exposed — `.env`,
-> `vendor/` and `storage/` stay unreachable.
-
-### Option C — Import from database.sql
-
-The `database.sql` file in this repository contains the full schema, system seed data, and demo data.
-
-```bash
-# 1. Create database
-mysql -u root -p -e "CREATE DATABASE phims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-
-# 2. Import schema + seed data
-mysql -u root -p phims < database.sql
-
-# 3. Create the admin user
+mysql -u root -p -e "CREATE DATABASE openhims2 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -p openhims2 < database.sql
 php artisan db:seed --class=AdminSeeder
 ```
 
 ---
 
-## First-Time Setup (Admin)
+## First Run
 
-After installation, log in at `/` with:
+Log in at `/`:
 
 ```
 Email:    admin@phims.lk
@@ -179,1112 +129,678 @@ Password: password
 
 > **Change this password immediately** via Admin → Profile.
 
----
+A fresh deployment starts with **no modules installed** — only the General Medical Clinic core.
+Go to **Admin → Modules** to add the rest.
 
-### 1. Create Institutions
-
-**Admin → Institution Hierarchy**
-
-Institutions represent your physical locations. They support a **parent-child hierarchy**:
-
-```
-National Department of Health       ← top-level institution
-  └─ Northern Regional Authority    ← child
-       └─ St. George's Hospital     ← leaf (where units live)
-```
-
-Fields:
-- **Name** — full institution name
-- **Code** — short identifier (e.g., `GMC-AKR`)
-- **Parent Institution** — leave blank for top-level
-- Email, phone, address (optional)
-
-  [![Screenshot-2026-04-28-111526.png](https://i.postimg.cc/4dF1dsqK/Screenshot-2026-04-28-111526.png)](https://postimg.cc/jwPf30sK)
+> 🖼 **Screenshot:** Login screen · `docs/images/login.png`
 
 ---
 
-### 2. Create Units
+# 🔗 Interoperability — the FHIR API
 
-**Admin → Unit Management**
+Other systems read this one over **FHIR R4** at `/fhir/*`. This is what the
+[coding](#-standards-coding) exists for: RxNorm, ICD-10-CM and LOINC codes ride out on the
+resources, so a receiving system understands the record without a translation table.
 
-A **Unit** is a physical clinic room/ward within an institution. Each unit is typed by a **Unit Template** (e.g., GMC, DC, GP).
+> 🖼 **Screenshot:** Admin → Interoperability · `docs/images/interoperability.png`
 
-Fields:
-- **Unit Name** — e.g., `City General Clinic`
-- **Unit Number** — optional identifier
-- **Institution** — which institution this unit belongs to
-- **Unit Template** — the clinic type
+### Read-only, deliberately
 
-| Unit Template | Code | Typical use |
-|---------------|------|-------------|
-| General Medical Clinic | GMC | OPD / clinic consultations |
-| Dental Clinic | DC | Dental consultations |
-| General Inward | GI | Ward/inpatient |
-| General Pharmacy | GP | Pharmacy dispensing |
-| Orthopedic Clinic | ORTHO | Arthroplasty surgery register (THR/TKR/TSR) |
-| Office | OFFICE | Admin / staff |
+The API serves `read` and `search-type`. It does not accept writes.
 
-Custom unit templates (created via Admin → Unit Templates) also appear here.
-[![Screenshot-2026-04-28-111621.png](https://i.postimg.cc/k4hy4qzq/Screenshot-2026-04-28-111621.png)](https://postimg.cc/KkBTpSmH)
+Accepting records would need patient-matching and merge rules that do not exist here, and a
+half-built write path is worse than none — it invites an integrator to depend on behaviour
+nobody has specified. The CapabilityStatement says exactly this, so an integrator discovers
+the limit rather than finding it by trying.
 
----
+### `config/fhir.php` is the single source of truth
 
-### 3. Create Unit Views
+The CapabilityStatement at `/fhir/metadata`, the endpoint reference in the admin UI, and the
+scope picker on the key-issuing form are **all generated from that one file**. They cannot
+drift apart — which is how integration documentation usually becomes a lie.
 
-**Admin → View Management**
+### Resources served
 
-A **Unit View** is an instance of a role-view at a specific unit.
+| Resource | Scope | Backed by | Notes |
+|---|---|---|---|
+| `Patient` | `patient.read` | `patients` | Search: `identifier`, `name`, `gender`, `birthdate`. Plus `$everything` |
+| `Encounter` | `encounter.read` | `clinic_visits` | Always ambulatory (`AMB`) |
+| `Condition` | `condition.read` | `visit_notes` | Complaints + past history, ICD-10-CM where mapped. **Requires `patient`** |
+| `Observation` | `observation.read` | BP / investigations / visits | Vitals with static LOINC, results LOINC where mapped. **Requires `patient`** |
+| `MedicationRequest` | `medicationrequest.read` | `visit_drugs` | RxNorm where mapped |
+| `AllergyIntolerance` | `allergyintolerance.read` | `patient_allergies` | Allergen is free text and is **not** claimed to be coded |
+| `Procedure` | `procedure.read` | `surgery_cases` | Arthroplasty register. **Served only while the ORTHO module is enabled** |
+| `Organization` | `organization.read` | `institutions` | `partOf` carries the parent institution |
+| `Medication` | `medication.read` | `drug_names` | Search by `code` to resolve an RxNorm code back to a local drug |
 
-**Steps:**
-1. Select the Unit
-2. Select the View Template (role-based view for that unit type)
-3. Give it a name (e.g., `City General Clinic — Doctor`)
-4. Save
+Conditions and Observations are **derived from visit notes**, not stored as rows. That is why
+their searches require a `patient` parameter (400 otherwise) and their ids are derived
+(`{noteId}-{category}-{index}`).
 
-Available built-in View Templates per Unit Template:
+### Issuing an API key
 
-| Unit Template | Available View Templates |
-|---------------|--------------------------|
-| GMC | Doctor View, Clerk View, Nurse View |
-| DC | Doctor View, Clerk View, Nurse View |
-| GI | Doctor View, Clerk View, Nurse View |
-| GP | Doctor View, Pharmacist View, Clerk View |
-| ORTHO | Doctor View, Nurse View |
-| OFFICE | Staff View |
+**Admin → Interoperability → New Key.** Pick the scopes, one per resource.
 
-Custom view templates (created via Admin → View Templates) also appear here.
-[![Screenshot-2026-04-28-111636-Copy.png](https://i.postimg.cc/mDrwBtXG/Screenshot-2026-04-28-111636-Copy.png)](https://postimg.cc/d7zd9tcW)
+Keys are **hashed with SHA-256 and never stored**. The plaintext is shown once, at creation.
+`key_prefix` is kept in clear so a key stays identifiable in the UI without being
+reconstructable from what the database holds.
 
----
+> 🖼 **Screenshot:** Issuing an API key, plaintext shown once · `docs/images/api-key-new.png`
 
-### 4. Create Users & Assign Views
-
-**Admin → User Management**
-
-Fields:
-- **Name, Email, Password** — login credentials
-- **Role** — `admin` (full admin access) or `user` (clinical access)
-- **Institution** — the user's home institution
-- **Units** — which physical units this user can access
-- **Views** — which Unit Views this user can see (determines the clinical pages shown at login)
-
-**Important:** A clinical user must have at least one View assigned to log in.
-
-**Login behavior:**
-- 1 view → lands directly on that view's clinical page
-- Multiple views → presented with a selection screen
-- Admin role → always goes to `/admin/dashboard`
-
-The form is AJAX-driven: selecting an Institution auto-loads its Units; selecting Units auto-loads available Views.
-[![Screenshot-2026-04-21-224805.png](https://i.postimg.cc/MTrYTqNM/Screenshot-2026-04-21-224805.png)](https://postimg.cc/CBk8rTFS)
-
----
-
-### 5. Manage Drugs & Defaults
-
-**Admin → Drug Management**
-
-#### Adding Drug Names — with RxNorm coding
-
-Type into **Add New Drug** and the field searches **RxNorm** as you type, showing each
-candidate with its RXCUI and type (`IN` = ingredient, `BN` = brand):
-
-```
-metfor│
-  ┌──────────────────────────────────────────────┐
-  │ metformin                    IN      6809    │
-  │ metformin hydrochloride      PIN   235743    │
-  └──────────────────────────────────────────────┘
-```
-
-Pick one and the drug is saved **with its RxNorm mapping**. Every drug in the list then
-shows either its code or an `uncoded` badge, and the 🔗 button maps one later.
-
-> **Coding is never mandatory.** A drug always saves. If no code is picked — the terminology
-> server is unreachable, or the drug genuinely has no RxNorm concept (a local ayurvedic
-> preparation, say) — it is flagged `uncoded` and can be mapped whenever you like.
-
-The RxNorm dictionary is **mirrored locally** (`php artisan rxnorm:sync`, ~23,000 concepts),
-so drug entry keeps working with no internet connection.
-
-#### Setting Drug Defaults
-
-Click **Set Default** to pre-fill prescribing defaults:
-
-| Field | Options |
-|-------|---------|
-| Type | Oral, S/C, IM, IV, S/L, Syrup, MDI, DPI, Suppository, LA |
-| Dose | Numeric value |
-| Unit | mg, g, mcg, ml, tabs, item |
-| Frequency | mane, nocte, bd, tds, daily, EOD, SOS |
-| Duration | Number of days |
-
-When a doctor searches for this drug, these defaults auto-fill the prescription form.
-[![Screenshot-2026-04-28-111709.png](https://i.postimg.cc/vBSvBbjk/Screenshot-2026-04-28-111709.png)](https://postimg.cc/7G0zt8qn)
-
----
-
-### 6. Manage Terminology
-
-**Admin → Terminology**
-
-Terminology terms provide autocomplete suggestions in clinical forms. Terms are grouped into **boxes** (categories).
-
-#### Coded boxes vs free-text boxes
-
-Each box is bound to the code system that fits it. A box with a bound system searches that
-system when you add a term and stores the code alongside it:
-
-| Box | Bound to | Why |
-|-----|----------|-----|
-| `presenting_complaints` | **ICD-10-CM** | Symptoms and complaints |
-| `past_medical_history` | **ICD-10-CM** | Diagnosed conditions |
-| `differential_diagnosis` | **ICD-10-CM** | Diagnoses |
-| `working_diagnosis` | **ICD-10-CM** | Diagnoses |
-| `investigations` | **LOINC** | Lab and imaging tests |
-| *all other boxes* | *free text* | Durations, instructions and examination findings have **no published code system that fits them** — coding them would mean inventing codes |
-
-A coded box shows an `ICD-10-CM` / `LOINC` badge; a free-text box shows a `free text` badge
-and keeps a plain input. You can rebind any box, and custom boxes pick a system when created.
-
-#### Built-in boxes (19 system boxes, protected)
-
-| Slug | Display Name | Coded to |
-|------|-------------|----------|
-| `presenting_complaints` | Presenting Complaints | ICD-10-CM |
-| `past_medical_history` | Past Medical History | ICD-10-CM |
-| `differential_diagnosis` | Differential Diagnosis | ICD-10-CM |
-| `working_diagnosis` | Working Diagnosis | ICD-10-CM |
-| `investigations` | Investigations | LOINC |
-| `complaint_durations` | Complaint Durations | free text |
-| `past_surgical_history` | Past Surgical History | free text |
-| `social_history` | Social History | free text |
-| `menstrual_history` | Menstrual History | free text |
-| `general_looking` | General Looking | free text |
-| `cardiology_findings` | Cardiology Examination Findings | free text |
-| `respiratory_findings` | Respiratory Examination Findings | free text |
-| `abdominal_findings` | Abdominal Examination Findings | free text |
-| `neurological_findings` | Neurological Examination | free text |
-| `dermatological_findings` | Dermatological Findings | free text |
-| `diabetes_instructions` | Diabetes Instructions | free text |
-| `hypertension_instructions` | Hypertension Instructions | free text |
-| `dyslipidemia_instructions` | Dyslipidemia Instructions | free text |
-| `general_instructions` | General Instructions | free text |
-
-#### Adding terms
-
-Type in the "Add new term…" box within any category card. In a **coded box** the field
-searches the bound code system:
-
-```
-asthma│                                    (working_diagnosis → ICD-10-CM)
-  ┌────────────────────────────────────────────────────┐
-  │ Unspecified asthma, uncomplicated       J45.909    │
-  │ Other asthma                            J45.998    │
-  │ Eosinophilic asthma                     J82.83     │
-  └────────────────────────────────────────────────────┘
-```
-
-Pick one and the term is saved with its code. As with drugs, coding is optional — a term
-with no match saves as `uncoded` and can be mapped later with the 🔗 button.
-
-#### Adding custom terminology boxes
-
-Click **Add Custom Box** (top-right) → enter a name (slug is auto-generated) → choose a
-**code system** (or leave it free text) → Create Box.
-Your new box appears immediately with its slug displayed. See [Advanced: Custom Terminology Boxes](#advanced-custom-terminology-boxes) for how to wire it into a clinical page.
-
-#### Implementation Guide
-
-Click **Implementation Guide** (top-right) for ready-to-copy code snippets showing how to embed any terminology box in a clinical blade file.
-
-[![Screenshot-2026-04-28-111743-Copy-Copy-Copy.png](https://i.postimg.cc/j5kh5t91/Screenshot-2026-04-28-111743-Copy-Copy-Copy.png)](https://postimg.cc/S2C91FmL)
-
----
-
-## Interoperability & the FHIR API
-
-**Admin → Interoperability**
-
-OpenHIMS2 exposes its clinical data as **FHIR R4** so other hospital systems can read it
-without a custom integration for each one. This is what the standards coding above exists
-for: a prescription leaves OpenHIMS as RxNorm `6809`, not as the word "Metformin".
-
-```
-┌─────────────┐                                    ┌──────────────┐
-│   OpenMRS   │ ──┐                             ┌─ │    RxNorm    │ drugs
-├─────────────┤   │   GET /fhir/Patient/42/     │  ├──────────────┤
-│    HHIMS    │ ──┼──▶     $everything      ────┼─ │  ICD-10-CM   │ diagnoses
-├─────────────┤   │   Authorization: Bearer …   │  ├──────────────┤
-│   Any HIS   │ ──┘         (FHIR R4)           └─ │    LOINC     │ investigations
-└─────────────┘                                    └──────────────┘
-```
-
-> **The API is read-only, deliberately.** It exposes what OpenHIMS holds; it does not accept
-> records from outside. Ingestion needs patient-matching and merge rules that do not exist
-> yet, and a half-built write path silently corrupts data. The CapabilityStatement advertises
-> `read` and `search-type` only, so clients know this upfront.
-
----
-
-### Standards Coding
-
-| Resource | Coded to | Source |
-|----------|----------|--------|
-| `MedicationRequest` | **RxNorm** | Drug mapped in Drug Management |
-| `Condition` | **ICD-10-CM** | Term mapped in Terminology Management |
-| `Observation` (vitals) | **LOINC** | Fixed codes — BP `85354-9`, height `8302-2`, weight `29463-7` |
-| `Observation` (labs) | **LOINC** | Investigation term mapped in Terminology Management |
-| `AllergyIntolerance` | *not coded* | Allergen is free text — we do not claim otherwise |
-
-A coded prescription goes out like this:
-
-```json
-{
-  "resourceType": "MedicationRequest",
-  "medicationCodeableConcept": {
-    "coding": [{
-      "system":  "http://www.nlm.nih.gov/research/umls/rxnorm",
-      "code":    "6809",
-      "display": "metformin"
-    }],
-    "text": "Metformin"
-  },
-  "dosageInstruction": [{ "text": "500 mg bd 30 days", "route": { "text": "Oral" } }]
-}
-```
-
-**An unmapped concept still returns a valid resource** — but with `text` and no `coding`:
-
-```json
-{ "medicationCodeableConcept": { "text": "Ayurvedic Paste" } }
-```
-
-That is honest, not broken. It says *"this is what was written; nobody has said what it
-means"*. A code is never fabricated. Your importer decides whether to accept, queue for
-review, or reject such a resource.
-
-> ⚠️ **A FHIR API over uncoded free text interoperates with nothing.** The Interoperability
-> page shows a coverage bar for both dictionaries and warns you when coding is thin. Map your
-> drugs and terms *before* going live with an integration.
-
----
-
-### Issuing an API Key
-
-**Admin → Interoperability → API Keys**
-
-1. **Name** the system that will use it (e.g. `OpenMRS bridge — Kandy`), so a key can be
-   revoked later without guesswork
-2. Tick the **scopes** it needs — one per resource
-3. Optionally set an **institution** (for audit) and an **expiry date**
-4. **Generate key**
-
-```
-ohims_a1b2c3d4_XkP9…                    ← shown once, then never again
-```
-
-Only a **SHA-256 hash** is stored, so a stolen database yields no working credentials. The
-prefix (`ohims_a1b2c3d4_`) is kept in clear so a key stays identifiable in the UI and in
-logs without being reconstructable. If an integrator loses their key, issue a new one and
-revoke the old.
-
-**Scopes** — grant only what the integration needs. An appointment bridge has no business
-reading prescriptions.
-
-| Scope | Grants |
-|-------|--------|
-| `patient.read` | Patient — demographics |
-| `encounter.read` | Encounter — clinic visits |
-| `condition.read` | Condition — complaints & history |
-| `observation.read` | Observation — vitals & investigations |
-| `medicationrequest.read` | MedicationRequest — prescriptions |
-| `allergyintolerance.read` | AllergyIntolerance — allergies |
-| `procedure.read` | Procedure — surgery register |
-| `organization.read` | Organization — institutions |
-| `medication.read` | Medication — drug dictionary |
-
-Keys can be **revoked** (refused immediately, audit trail kept) or deleted. The list shows
-each key's **last used** time, so a live integration is distinguishable from a forgotten key.
-
----
-
-### FHIR Endpoints
-
-Base URL: `http://your-host/openhims2/fhir`
-
-Authenticate with `Authorization: Bearer <key>`, or `X-API-Key: <key>` for clients that
-cannot set an Authorization header.
+### Calling it
 
 ```bash
 # 1. Discover what this server supports — no key required
-curl http://localhost/openhims2/fhir/metadata
+curl http://localhost/OpenHIMS2-core/fhir/metadata
 
 # 2. Find a patient by NIC
-curl -H "Authorization: Bearer $KEY" \
-     "http://localhost/openhims2/fhir/Patient?identifier=198512345678"
+curl -H "Authorization: Bearer ohims_ab12cd34_xxxxx…" \
+     "http://localhost/OpenHIMS2-core/fhir/Patient?identifier=199012345678"
 
 # 3. Pull that patient's ENTIRE record in one call
-curl -H "Authorization: Bearer $KEY" \
-     "http://localhost/openhims2/fhir/Patient/42/\$everything"
+curl -H "Authorization: Bearer ohims_ab12cd34_xxxxx…" \
+     "http://localhost/OpenHIMS2-core/fhir/Patient/42/\$everything"
 ```
 
-| Resource | Endpoints | Search params | Scope |
-|----------|-----------|---------------|-------|
-| **Patient** | `/Patient`, `/Patient/{id}`, `/Patient/{id}/$everything` | `identifier`, `name`, `gender`, `birthdate` | `patient.read` |
-| **Encounter** | `/Encounter`, `/Encounter/{id}` | `patient`, `date` | `encounter.read` |
-| **Condition** | `/Condition` | `patient` *(required)* | `condition.read` |
-| **Observation** | `/Observation` | `patient` *(required)* | `observation.read` |
-| **MedicationRequest** | `/MedicationRequest`, `/MedicationRequest/{id}` | `patient` | `medicationrequest.read` |
-| **AllergyIntolerance** | `/AllergyIntolerance` | `patient` | `allergyintolerance.read` |
-| **Procedure** | `/Procedure`, `/Procedure/{id}` | `patient` | `procedure.read` |
-| **Organization** | `/Organization`, `/Organization/{id}` | `name` | `organization.read` |
-| **Medication** | `/Medication` | `code` | `medication.read` |
-| **metadata** | `/metadata` | — | *none — public* |
+**`$everything` is the call integrators actually want.** It returns the patient plus every
+encounter, condition, observation, prescription, allergy and procedure in one Bundle. Without
+it, syncing one patient means six separate searches.
 
-All searches accept `_count` (max 200) and `page`. Bundles carry `link[relation=next]`.
+### Errors are always FHIR
 
-> **Use `$everything`.** It returns the patient plus every encounter, condition, observation,
-> prescription, allergy and procedure in a single Bundle. Without it, syncing one patient
-> means six separate searches.
-
-**`Condition` and `Observation` require a `patient` parameter** (400 otherwise). They are
-derived from visit notes rather than stored as standalone rows, so an unscoped search would
-have to walk every note in the system.
-
-#### Errors
-
-Every failure is a FHIR `OperationOutcome` — never an HTML error page:
-
-```json
-{
-  "resourceType": "OperationOutcome",
-  "issue": [{
-    "severity":    "error",
-    "code":        "forbidden",
-    "diagnostics": "This API key does not hold the 'condition.read' scope."
-  }]
-}
-```
+Never an HTML error page:
 
 | Status | Meaning |
-|--------|---------|
-| `401` | No key, unknown key, or a revoked/expired one |
-| `403` | Valid key, but missing the scope this resource needs |
-| `404` | Unknown resource id |
-| `400` | A required search parameter is missing |
-| `429` | Rate limited — **300 req/min per key**. Honour `Retry-After` |
+|---|---|
+| `401` | Missing, bad, revoked or expired key |
+| `403` | Key lacks the scope for that resource |
+| `404` | Unknown id |
+| `400` | Required parameter missing (e.g. `patient` on Condition) |
+| `429` | Throttled — 300 requests/minute per key |
 
----
+Every one is an `OperationOutcome` with a `severity`, a `code` and a human `diagnostics` line.
 
-### Connecting OpenMRS
+### Connecting another system
 
-OpenMRS speaks FHIR R4 natively via its **fhir2** module, so no translation layer is needed —
-it consumes these resources directly, and the RxNorm/ICD-10 codings survive the trip intact.
+**OpenMRS** — use the FHIR Squared module and point it at `/fhir` with a key holding
+`patient.read`, `encounter.read`, `condition.read` and `observation.read`. Match patients on
+NIC (`identifier`), which is the identifier both systems will hold.
 
-1. Install the `fhir2` module (Administration → Manage Modules)
-2. Issue a key with `patient.read`, `encounter.read`, `condition.read`, `observation.read`,
-   `medicationrequest.read`
-3. Have your sync task call `$everything` per patient and map the Bundle into OpenMRS's own
-   FHIR endpoints
-4. **Match patients on the NIC identifier** (`http://moh.gov.lk/nic`) — never on name
+**HHIMS** — poll `Patient?identifier={NIC}`, then `$everything` on the returned id. Codes come
+through as ICD-10-CM and LOINC, so no local mapping table is needed.
 
-```bash
-curl -H "Authorization: Bearer $KEY" \
-     "http://localhost/openhims2/fhir/Patient/42/\$everything" \
-  | jq '.entry[].resource'
-```
+**Anything else** — read `/fhir/metadata` first. It lists every resource, search parameter and
+operation this server actually supports, generated from configuration rather than written by
+hand.
 
----
+### The other API: between modules
 
-### Connecting HHIMS
-
-HHIMS is a PHP/MySQL system with no FHIR layer, so it needs a small bridge script. It can
-use the simpler `X-API-Key` header.
+Separate from FHIR, modules talk to each other over a **named, scoped internal API** — the only
+way clinical data crosses a module boundary.
 
 ```php
-// bridge.php — pull today's visits into HHIMS
-$ch = curl_init("http://localhost/openhims2/fhir/Encounter?date=" . date('Y-m-d'));
-curl_setopt($ch, CURLOPT_HTTPHEADER, ["X-API-Key: " . $key]);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-
-$bundle = json_decode(curl_exec($ch), true);
-
-foreach ($bundle['entry'] as $entry) {
-    $enc       = $entry['resource'];
-    $patientId = str_replace('Patient/', '', $enc['subject']['reference']);
-    // … upsert into HHIMS, matching on the patient's NIC
-}
+// The GMC doctor's stock badge, asking the pharmacy module
+$stock = ModuleApi::callSoft('gp', 'stock.availability', [
+    'drug'           => 'Metformin',
+    'institution_id' => $institutionId,
+]);
 ```
 
-- Page with `_count` and `page`; the Bundle's `link[relation=next]` gives the next URL directly
-- Resolve a drug to your own dictionary with `/Medication?code=6809` (the RxNorm code)
-- Store the **NIC** as your matching key — the numeric `Patient/{id}` is local to OpenHIMS and
-  means nothing in HHIMS
+Core offers `patients.get`, `patients.search`, `visits.queue`, `visits.search`, `visits.get`,
+`visits.batch`, `visits.mark-dispensed`, `drugs.search`, `drugs.defaults`, `units.view` and
+`units.views-for-institution`. A module declares its own in its manifest.
+
+The same endpoints are served over HTTP at `/api/modules/{module}/{endpoint}` behind API-key
+auth with per-endpoint scopes. In-app calls run **in-process** by default (HTTP self-calls
+would deadlock single-worker XAMPP); set `MODULES_API_DRIVER=http` to send them over the wire
+instead. Same endpoints, same payloads, either way.
+
+**Everything fails soft.** `callSoft()` returns `null` when the module is absent, disabled or
+erroring. An absent pharmacy must never stop a doctor prescribing.
 
 ---
 
-### Connecting any other HIS
+# 🏷 Standards Coding
 
-1. **Read `/metadata` first.** It is generated from the live configuration, so it is never out
-   of date. Do not hard-code the resource list from this README.
-2. **Match on identifiers, never on names.** Use the NIC (`http://moh.gov.lk/nic`) or the PHN.
-   Two patients share a name far more often than anyone expects.
-3. **Treat `Patient/{id}` as opaque.** It is OpenHIMS's internal id — stable here, meaningless
-   elsewhere.
-4. **Handle uncoded concepts explicitly.** Decide up front whether a resource with `text` but
-   no `coding` is imported, queued for review, or rejected.
-5. **Expect `OperationOutcome` on every error.** Never parse the response body as HTML.
+Local concepts carry standard codes so a record means the same thing outside this system.
 
-The **Integration Guide** tab on the Interoperability page carries this same documentation
-in-app, with copy-to-clipboard snippets.
+> 🖼 **Screenshot:** Admin → Terminology, a coded box · `docs/images/terminology-coded.png`
+
+### One mapping table, not a column per system
+
+```
+concept_mappings (mappable_type, mappable_id, system, code, display, is_primary)
+                 ↑ polymorphic — one row = one FHIR Coding
+```
+
+`drug_names` and `terminology_terms` share it, and one concept can hold several codings. The
+`HasConceptMappings` trait provides `addMapping()`, `isCoded()` and `toCodeableConcept()` —
+which emits a **FHIR CodeableConcept** directly. System URIs live in `config/terminology.php`,
+not at the export site.
+
+A column per system would need a migration for every new vocabulary, and would still only hold
+one code each.
+
+### RxNorm is mirrored; ICD-10 and LOINC are queried live
+
+**RxNorm** — RxNav has no ingredient-level prefix search, but hands over the whole concept list
+in one request. So it is mirrored into `rxnorm_concepts` (`php artisan rxnorm:sync`, ~23,000
+concepts) and searched in-DB. Drug entry then survives an internet outage.
+
+**ICD-10-CM and LOINC** — the NLM Clinical Table API *is* built for type-ahead, so it is called
+live and cached.
+
+Neither service needs an API key. (WHO's ICD-11 API would need OAuth credentials; ICD-10-CM via
+NLM avoids that entirely.)
+
+### Which box uses which system
+
+~380 coded terms ship seeded. Every code was verified against the NLM Clinical Table Search
+Service before being written down.
+
+| Box | Code system | Terms |
+|---|---|---|
+| Presenting Complaints | ICD-10-CM | 54 |
+| Past Medical History | ICD-10-CM | 58 |
+| Working + Differential Diagnosis | ICD-10-CM | 55 each |
+| Menstrual History | ICD-10-CM | 19 |
+| Past Surgical History | **ICD-9-CM procedures** | 40 |
+| Investigations | **LOINC** | 48 |
+| 6 examination findings boxes | ICD-10-CM | 83 total |
+| Durations, instructions, social history | *(free text — no code system fits)* | 74 |
+
+**The term is clinic wording; the mapping display is the official name.** "Fits" is stored under
+`R56.9 Unspecified convulsions`. The clinician keeps their vocabulary; the export carries the
+standard's.
+
+**Codes match what the box records.** A complaint is a symptom (fever is `R50.9`, never `A90`
+Dengue), a diagnosis is a disease, an investigation is a question (LOINC, not ICD).
+
+### Why the odd systems
+
+**Past Surgical History uses ICD-9-CM Volume 3.** ICD-10-CM has no procedure codes at all — its
+nearest offer is a status code ("acquired absence of gallbladder"), which records the aftermath
+and loses the operation. ICD-10-PCS has no free lookup service, and its codes fix the operative
+approach and device, which a history line ("Appendicectomy, 2015") simply does not know.
+ICD-9-CM Volume 3 is published, freely searchable, and sits at exactly the granularity a
+history is written at.
+
+### Uncoded is a real state, and ~110 terms are in it
+
+ICD-10-CM classifies disease: it codes abnormality and is silent on normality. So "Hepatomegaly"
+is `R16.0` while "Soft, non-tender abdomen" stays uncoded.
+
+Findings whose only ICD-10-CM home is a wastebasket code are left uncoded too — crepitations,
+reduced air entry and a dull percussion note all collapse into `R09.89`. Exporting three
+different findings under one code meaning "something respiratory" looks like meaning and
+carries none.
+
+SNOMED CT is where physical findings belong; when it is licensed here, the boxes can be rebound
+without touching a single term.
+
+### Coding is never mandatory
+
+A drug or term **always saves**. If no code is picked it is flagged `uncoded` and can be mapped
+later from the list. `NlmLookup` returns `[]` on failure rather than throwing — a terminology
+server being down must not stop an admin working.
+
+On the way out, an uncoded concept returns `text` with no `coding`. That is valid FHIR and
+honest: it says *this is what was written; nobody has said what it means.* **Never fabricate a
+code.**
+
+---
+
+# 🧩 The Module System
+
+**The GMC core plus installable modules.** The General Medical Clinic — patients, queue, visit
+notes, prescribing, terminology, FHIR API — is the always-present core. Every other unit type
+is a module living in `modules/<CODE>/` and installed from **Admin → Modules**.
+
+> 🖼 **Screenshot:** Admin → Modules, the card grid · `docs/images/modules-index.png`
+
+### Modules that ship
+
+| Code | Name | Capabilities |
+|---|---|---|
+| `GP` | General Pharmacy | `queue`, `pharmacy_dispense` |
+| `DC` | Dental Clinic | `queue`, `prescribing` |
+| `GI` | General Inward | `queue`, `prescribing`, `bp_trends`, `inv_charts` |
+| `ORTHO` | Orthopedic Surgery Register | `surgical_register` |
+| `OFFICE` | Office | *(none — admin/staff)* |
+
+### Package layout
+
+```
+modules/<CODE>/
+  module.json                ← manifest: unit template, capabilities, view templates,
+                               copies map, seeders, API endpoints, terminology boxes,
+                               reports, FHIR mappers, components
+  database/migrations/       → database/migrations/modules/<code>/
+  database/seeders/          → database/seeders/Modules/<CODE>/
+  resources/views/           → resources/views/clinical/<code>/
+  components/                → resources/views/components/ohims/
+  routes/web.php             → routes/modules/<code>.php
+  src/                       → app/Modules/<CODE>/   (ns App\Modules\<CODE>)
+```
+
+`src/` lands under `app/`, which the existing PSR-4 `App\` map already covers — so **installing a
+module needs no composer step**.
+
+### Install, enable, disable, uninstall
+
+**Install** copies files → runs `migrate --path` → registers templates and terminology → runs
+seeders → issues a `type=module` API key (plaintext shown once).
+
+A fresh install lands **switched off**. Activation is a separate Enable click — so an admin
+reviews what arrived before it reaches clinicians. (`module:install <code> --enable` to do both.)
+Installs are idempotent; a forced re-install keeps the current on/off state.
+
+**Disable** is a status flip. Files, tables and data all stay. The module vanishes from the
+launcher, from unit and view creation, from clinical dispatch (a "module disabled" page renders
+instead), from its routes and from its API endpoints.
+
+**Uninstall** fully reverses the install: `migrate:reset` drops the module's tables (**data is
+destroyed**), every copied file is deleted, its templates, terminology, service key and registry
+row are removed, **and every unit built on its template is deleted too** — its views,
+assignments and visits follow through the core's foreign-key cascades. Patients always stay.
+The package remains on disk, so Install rebuilds it fresh.
+
+> 🖼 **Screenshot:** Module detail — full source before install · `docs/images/module-detail.png`
+
+**Before you install, you can read what it will do.** A module's detail page renders the
+package's complete source — migrations, seeders, blades, routes, PHP — in code tabs, straight
+from disk. Nothing installs from a package you cannot inspect first.
+
+### Capabilities, not code checks
+
+```php
+$unit->unitTemplate->hasCapability('prescribing')
+```
+
+`unit_templates.capabilities` carries `queue`, `prescribing`, `bp_trends`, `inv_charts`,
+`pharmacy_dispense`, `surgical_register`. This replaces `code === 'GMC'` branching entirely — a
+new module declares what it *can do* instead of the core learning its name.
+
+DC and GI are views-only modules that reuse the core clinical controllers: capability
+consumption, not data access.
+
+### Rules that matter
+
+- **Module tables reference core rows as plain ints — never FK constraints across the
+  module/core boundary.** A constraint would make uninstall impossible.
+- **`route:cache` must not be used.** Module routes are database-conditional; the installer runs
+  `route:clear` after every change.
+- **Copy targets are gitignored generated artifacts.** Edit `modules/<CODE>/` and re-install —
+  never the copies.
+
+### CLI
+
+```bash
+php artisan module:install <code> [--enable]
+php artisan module:uninstall <code>
+```
+
+---
+
+# 🧱 The Component System
+
+A **component** is a clinical block a view calls instead of reimplementing.
+
+```blade
+<x-ohims.blood-pressure :visit="$visit" :unit-view="$unitView" :prev-visits="$prevVisits" />
+```
+
+Browse them at **Admin → Components**. Full guide: **[`docs/COMPONENTS.md`](docs/COMPONENTS.md)**.
+
+> 🖼 **Screenshot:** Admin → Components, the card grid · `docs/images/components-index.png`
+
+### Why
+
+Before this, the same blood-pressure table was written out in the doctor's visit page and again
+in the patient profile; the same tag input was copy-pasted eleven times with only the category
+changed; and a module wanting a drug chart had no option but a twelfth copy.
+
+Copies drift. A fix applied to one is a fix missing from the others, and nothing in the code
+says which copies exist. Extracting them took the GMC doctor visit page from **4,046 lines to
+about 670** — what is left is the patient header, the allergy list and the End Visit action.
+
+### The six
+
+| Short code | Tag | What it is |
+|---|---|---|
+| `PT-REG` | `<x-ohims.patient-registration />` | Personal details, DOB/age with the under-16 guardian branch, NIC/mobile duplicate check |
+| `BP-VITAL` | `<x-ohims.blood-pressure />` | BP capture + Chart/Table toggle across this and previous visits |
+| `INV-LAB` | `<x-ohims.investigations />` | Results grouped by test, each with its own chart |
+| `DRG-CLINIC` | `<x-ohims.clinic-drugs />` | Standing clinic chart + change list + visit summary |
+| `DRG-MGMT` | `<x-ohims.management-drugs />` | This visit's prescription + live pharmacy availability |
+| `TERM-BOX` | `<x-ohims.terminology-input />` | Tag input bound to one terminology category, auto-saving |
+
+They form a dependency graph, enforced by the catalogue:
+
+```
+PT-REG ──┬── BP-VITAL
+         ├── INV-LAB
+         ├── TERM-BOX
+         └── DRG-CLINIC ── DRG-MGMT
+```
+
+Everything depends on `PT-REG` because everything records against a patient. A component cannot
+be disabled while an enabled component depends on it.
+
+### Where a component ends: slots
+
+`PT-REG` answers **who the patient is** — the same question in every unit, which is what makes
+it shareable. It does *not* answer why they are here today. Visit category, OPD number and
+admission vitals describe an **attendance**, and every unit template means something different
+by that: a pharmacy has no visit category, a surgical register has no OPD number.
+
+So those fields stay with the caller and pass into the slot, rendering as a second column inside
+the same `<form>`:
+
+```blade
+<x-ohims.patient-registration :unit-view="$unitView" submit-label="Register & Add to Queue">
+    ... this unit's own attendance fields ...
+</x-ohims.patient-registration>
+```
+
+**The rule generalises: shared is what is the same everywhere; anything a unit template would
+answer differently belongs to the unit.** When a `showX` flag appears to switch a block off for
+one caller, that block wants to be a slot.
+
+### Usage is discovered, not declared
+
+`ComponentScanner` reads the blades for `<x-ohims.* />` tags and rewrites `component_usages`
+wholesale. The answer to *"where is the blood pressure component used?"* has to come from the
+blades themselves, or it becomes a list that was true once.
+
+> 🖼 **Screenshot:** Component detail — props and every call site · `docs/images/component-detail.png`
+
+Each component's page shows a usage table: **id · module · view · short code**. For `TERM-BOX`
+it also shows **which input box** and **which terminology table** each call site is bound to,
+because one view holds many boxes and they are not interchangeable.
+
+Blade comments are stripped before matching, so a tag named in a comment is documentation, not a
+call site. Module views are read from the **package**, never from the installer's copies.
+
+```bash
+php artisan components:sync        # or press "Rescan blades" in the admin UI
+```
+
+The module installer runs this automatically on install, enable, disable and uninstall.
+
+### Disabling
+
+A disabled component renders **nothing** at every call site — the tags stay in the blades,
+nothing is torn out, and enabling puts it all back. This is a switch for deployments that
+genuinely do not want a block, not a debugging tool.
+
+### Shipping a component from a module
+
+Declare it under a `components` key in `module.json`, put the blade in `modules/<CODE>/components/`,
+and add a `copies` entry targeting `resources/views/components/ohims`. The installer registers the
+catalogue row; the uninstaller removes it and its usage rows. A component owned by a **disabled**
+module renders nothing, exactly like one an admin switched off.
+
+Full worked example in [`docs/COMPONENTS.md`](docs/COMPONENTS.md).
+
+---
+
+## Patient Registration
+
+`patients` is the **common registration record** — the person, not the attendance. Every module
+records against this one row, so a patient registered at the pharmacy is the same patient the
+clinic sees. Nothing visit-shaped lives here.
+
+### Two ways in
+
+| Page | Route | Creates |
+|---|---|---|
+| **Pure registration** | `GET /clinical/{unitView}/patients/new` | The patient only — **no visit, no queue entry** |
+| **GMC register + visit** | `GET /clinical/{unitView}/register` | Patient + today's visit + queue entry + admission BP |
+
+Registering someone and admitting them are different acts, and only the GMC's OPD desk does both
+at once. **Any module can link to the pure page:**
+
+```blade
+<a href="{{ route('clinical.patients.new', [$unitView->id, 'return' => '/' . request()->path()]) }}">
+    Register a patient
+</a>
+```
+
+`return` accepts a **site-relative path only** — an absolute URL, `//host`, or a `javascript:`
+scheme is refused, or the parameter would be an open redirect wearing the hospital's domain. On
+success the redirect flashes `registered_patient_id` so the caller can pick the patient up
+without searching.
+
+> 🖼 **Screenshot:** Pure patient registration page · `docs/images/patient-registration.png`
+
+### It is FHIR R4 Patient, column by column
+
+| Form field | Column | FHIR element |
+|---|---|---|
+| Full Name | `name` | `Patient.name[0].text` |
+| Family / Given Name | `family_name`, `given_name` | `Patient.name[0].family` / `.given[]` |
+| Gender | `gender` | `Patient.gender` — required binding, incl. `unknown` |
+| Date of Birth | `dob` | `Patient.birthDate` |
+| PHN / NIC / Passport | `phn`, `nic`, `passport_no` | `Patient.identifier[]` |
+| Mobile / Home / Email | `mobile`, `phone_home`, `email` | `Patient.telecom[]` |
+| Address + parts | `address`, `address_*` | `Patient.address[0]` — free text to `.text`, parts to `.city` `.district` `.postalCode` `.country` |
+| Marital Status | `marital_status` | `Patient.maritalStatus` — HL7 v3 MaritalStatus |
+| Preferred Language | `preferred_language` | `Patient.communication[0].language` — BCP-47 |
+| Guardian | `guardian_*` | `Patient.contact[0]` — relationship from HL7 v3 RoleCode |
+| — | `institution_id` | `Patient.managingOrganization` |
+
+**`config/patients.php` holds those value sets, and both the form's `<option>` lists and the FHIR
+mapper read it** — so an option and the code it exports cannot drift apart.
+
+`institution_id`, `registered_unit_id`, `registered_by` and `registered_at` are stamped once at
+creation and **never rewritten by a later edit**: correcting a spelling from another unit does
+not move where the patient was registered.
+
+Only name, gender and address are required. The rest sit in a collapsed *Additional details*
+disclosure — a busy OPD desk should not be slowed by fields it will leave empty, and an uncoded
+patient is a valid patient.
+
+---
+
+## Admin Setup
+
+Two access modes, split by role:
+
+| Mode | Prefix | Who |
+|---|---|---|
+| Admin | `/admin` | `role = admin` |
+| Clinical | `/clinical` | `role = user` |
+
+### 1. Institutions
+
+**Admin → Hierarchy Management.** Institutions nest:
+
+```
+National Department of Health
+  └─ Northern Regional Authority
+       └─ St. George's Hospital        ← leaf: where units live
+```
+
+> 🖼 **Screenshot:** Institution hierarchy tree · `docs/images/admin-hierarchy.png`
+
+### 2. Units
+
+**Admin → Unit Management.** A unit is a physical clinic room or ward, typed by a unit template
+(GMC, or one from an installed module).
+
+> 🖼 **Screenshot:** Unit management · `docs/images/admin-units.png`
+
+### 3. Unit Views
+
+**Admin → View Management.** A unit view binds a unit to a role view — "GMC Akurana — Doctor".
+This is what a clinical user is actually assigned to.
+
+> 🖼 **Screenshot:** View management · `docs/images/admin-views.png`
+
+### 4. Users
+
+**Admin → User Management.** Create the user, pick their institution, assign one or more unit
+views.
+
+Login routing follows the assignment: an admin lands on the admin dashboard; a user with one
+view goes straight into it; a user with several picks from a list; a user with none gets an
+error rather than an empty screen.
+
+> 🖼 **Screenshot:** User management, assigning views · `docs/images/admin-users.png`
+
+### 5. Drugs
+
+**Admin → Drugs.** Add drugs and search RxNorm to code them. Defaults (route, dose, unit,
+frequency) autofill the prescribing form later.
+
+> 🖼 **Screenshot:** Drug management with RxNorm search · `docs/images/admin-drugs.png`
+
+### 6. Terminology
+
+**Admin → Terminology.** Every clinical box and its terms. A box bound to a code system offers
+live ICD-10-CM or LOINC lookup; a box bound to none stays free text — and a code posted at such
+a box is dropped rather than stored, so the binding is never quietly violated.
+
+> 🖼 **Screenshot:** Terminology box with code lookup · `docs/images/admin-terminology.png`
 
 ---
 
 ## Daily Clinical Use
 
-### Clerk Workflow
+### Clerk
 
-1. **Register a new patient**: Click `Register Patient` → fill in Name, DOB/Age, Gender, NIC, Mobile, Address → Save.
-2. **Add patient to queue**: Click `Add to Queue` → select visit category:
-   - **OPD** — general outpatient (OPD number, height, weight, BP)
-   - **New Clinic Visit** — first attendance (clinic number assigned)
-   - **Recurrent Clinic Visit** — follow-up
-   - **Urgent** — priority case
-3. **Monitor queue**: All patients waiting, in-progress, and visited today.
-4. **Reset queue**: At end of day to start fresh the next morning.
+Register patients and manage today's queue. Duplicate NIC or mobile is caught on blur, offering
+the existing patient and an "add to today's queue" action instead of a second record.
 
-   [![Screenshot-2026-04-21-222812.png](https://i.postimg.cc/qqPXsQpj/Screenshot-2026-04-21-222812.png)](https://postimg.cc/5QmC1BYC)
-   [![Screenshot-2026-04-21-222844.png](https://i.postimg.cc/4yDb6wXP/Screenshot-2026-04-21-222844.png)](https://postimg.cc/dZ9yv2kZ)
-   [![Screenshot-2026-04-21-223813.png](https://i.postimg.cc/d3bm2nJB/Screenshot-2026-04-21-223813.png)](https://postimg.cc/T5cDGVLL)
+> 🖼 **Screenshot:** Clerk queue view · `docs/images/clinical-clerk.png`
 
----
+### Doctor
 
-### Doctor Workflow
+Queue → start visit → the visit page: allergies, history and examination (terminology boxes),
+blood pressure, investigations, the clinic drug chart, and management prescribing with live
+pharmacy stock. End Visit saves everything in one call.
 
-1. **Select a patient from queue** → opens the visit form.
-2. **Presenting Complaints** — with durations, using terminology autocomplete.
-3. **History** — past medical, surgical, social, menstrual — all with autocomplete.
-4. **Examination** — general, cardiovascular, respiratory, abdominal, neurological, dermatological.
-5. **Investigations** — name + result (e.g., `FBS: 6.2 mmol/L`).
-6. **Blood Pressure** — one or more readings.
-7. **Allergies** — persists across all visits.
-8. **Diagnoses** — differential and working diagnosis.
-9. **Drugs** — search → defaults auto-fill → adjust if needed. Full audit log of changes.
-10. **Management Instructions** — free-text plus instruction bundles.
-11. **End Visit** — marks patient visited; moves to pharmacist queue.
+The patient profile aggregates across all visits: complaint frequency, BP trend, investigation
+trends, examination findings, latest drug chart.
 
-    [![Screenshot-2026-04-21-223849.png](https://i.postimg.cc/ZnGF8jJL/Screenshot-2026-04-21-223849.png)](https://postimg.cc/YLxWk6G4)
+> 🖼 **Screenshot:** Doctor visit page · `docs/images/clinical-doctor-visit.png`
+>
+> 🖼 **Screenshot:** Patient profile with trends · `docs/images/clinical-patient-profile.png`
 
-    [![Screenshot-2026-04-21-223922.png](https://i.postimg.cc/prwYfkPf/Screenshot-2026-04-21-223922.png)](https://postimg.cc/rR9rc10s)
+### Nurse
 
-    [![Screenshot-2026-04-21-224008.png](https://i.postimg.cc/rs0NR72j/Screenshot-2026-04-21-224008.png)](https://postimg.cc/5QJCZ70Q)
+Read-only patient history and visit summaries.
 
-    [![Screenshot-2026-04-21-224120.png](https://i.postimg.cc/ZnBxvXzc/Screenshot-2026-04-21-224120.png)](https://postimg.cc/Zvmd17RB)
+> 🖼 **Screenshot:** Nurse view · `docs/images/clinical-nurse.png`
 
-    [![Screenshot-2026-04-21-224141.png](https://i.postimg.cc/C5Bsn9p4/Screenshot-2026-04-21-224141.png)](https://postimg.cc/vxyVpqB1)
+### Pharmacist *(GP module)*
 
-    [![Screenshot-2026-04-21-224244.png](https://i.postimg.cc/fytfS1Q7/Screenshot-2026-04-21-224244.png)](https://postimg.cc/BP3KdY6t)
+Dispensing queue fed by the GMC core over the module API, stock ledger with expiry and low-stock
+tracking, and a restock log.
 
-    [![Screenshot-2026-04-21-224323.png](https://i.postimg.cc/qqhx6WH8/Screenshot-2026-04-21-224323.png)](https://postimg.cc/LgS1rCXX)
-
-    [![Screenshot-2026-04-21-224403.png](https://i.postimg.cc/gjXHL1bX/Screenshot-2026-04-21-224403.png)](https://postimg.cc/8fG6qK5N)
+> 🖼 **Screenshot:** Pharmacy dispensing queue · `docs/images/clinical-pharmacist.png`
 
 ---
 
-### Nurse Workflow
+## Reports
 
-Read-access summary view. Nurses can:
-- View the patient list for the day
-- Open patient history (all past visits)
-- View visit summaries (notes, drugs, BP, investigations)
+Every report is generated **for one unit**, so `/reports` asks which one first. The options are
+the user's own units; an admin holds no unit assignments and falls back to their institution's
+units. One unit auto-selects; none shows an empty state.
 
-The nurse view does not modify clinical data.
+The chosen unit rides in `?unit_id=` and is **re-resolved against the user's units on every print
+action**, returning 403 otherwise — the id comes from a form field, so a user must not be able to
+print another unit's data by editing it.
 
----
+The **clinic confirmation letter** is a signed clinical document: it names the unit in the
+letterhead and body, and signs with the generating doctor — name, specialty, qualification,
+registration number — not a generic "Medical Officer In Charge".
 
-### Pharmacist Workflow
+Modules register their own reports; the index shows them only when the unit's template matches
+*and* the module is enabled.
 
-#### Dispensing
-
-1. Queue shows patients with `visited` status
-2. Click patient → view full prescription
-3. For each drug: click `Dispense` → select stock item → enter quantity
-4. Mark visit as `Dispensed` when complete
-
-#### Stock Management
-
-- **Add Stock**: drug name, initial quantity, expiry date, low-stock threshold
-- **Restock**: add quantity to existing stock (logged)
-- **Mark Out of Stock**: toggle manually
-- **Alerts panel**: drugs expiring ≤30 days, below threshold, or out of stock
-
-  [![Screenshot-2026-04-21-224434.png](https://i.postimg.cc/wMyQRnYt/Screenshot-2026-04-21-224434.png)](https://postimg.cc/64KvDj3w)
-
-  [![Screenshot-2026-04-21-224508.png](https://i.postimg.cc/brD9S4fs/Screenshot-2026-04-21-224508.png)](https://postimg.cc/N2tHWJMc)
-
-  
-
----
-
-## Advanced: Custom Unit Templates
-
-Unit Templates define clinic types. The 6 built-in templates (GMC, DC, GI, GP, ORTHO, OFFICE) are **system-protected** and cannot be deleted. You can add your own.
-
-### Via Admin UI (recommended)
-
-1. Go to **Admin → Unit Templates**
-2. Click **Add Unit Template**
-3. Enter a name (e.g., `Rehabilitation Hub`) and a code (e.g., `RH`) — the code is auto-uppercased
-4. Save
-
-The new template appears immediately in Unit Management when creating units.
-
-### Via Seeder (for deployments / fresh install)
-
-Add to `database/seeders/UnitTemplateSeeder.php`:
-
-```php
-UnitTemplate::firstOrCreate(['code' => 'RH'], [
-    'name'      => 'Rehabilitation Hub',
-    'code'      => 'RH',
-    'is_system' => true,   // set true if you want it protected from UI deletion
-]);
-```
-
-```bash
-php artisan db:seed --class=UnitTemplateSeeder
-```
-
----
-
-## Advanced: Custom View Templates & Clinical Pages
-
-View Templates define role-based views for a Unit Template. Each template has a `blade_path` that points to a Blade file.
-
-### Via Admin UI (recommended)
-
-1. Go to **Admin → View Templates**
-2. Click **Add View Template** (or the `+ Add View` button on a specific unit template row)
-3. Fill in:
-   - **Unit Template** — which clinic type this view belongs to
-   - **View Template Name** — e.g., `RH - Physio View`
-   - **Code** — auto-generated slug (e.g., `rh-physio`)
-   - **Blade Path** — dot-notation path (e.g., `clinical.rh.physio`) — auto-suggested from the name
-4. Save
-
-**What happens automatically:**
-- The view template record is created in the database
-- The blade file is created at `resources/views/clinical/rh/physio.blade.php`
-- The blade file contains a **full Developer Starter Guide** (tabbed UI with 6 sections — see below)
-
-After creating the view template:
-- Go to **Admin → View Management** and create a Unit View linking a unit to the new template
-- Assign the Unit View to a user
-- The user can now log in and reach the new clinical page
-
-### Via Seeder (for deployments)
-
-```php
-$rhTemplate = UnitTemplate::where('code', 'RH')->first();
-
-ViewTemplate::firstOrCreate(['code' => 'rh-physio'], [
-    'name'             => 'RH - Physio View',
-    'code'             => 'rh-physio',
-    'blade_path'       => 'clinical.rh.physio',
-    'unit_template_id' => $rhTemplate->id,
-    'is_system'        => false,
-]);
-```
-
-### The Developer Starter Guide
-
-When a clinical user visits a newly-created view, they see a **Developer Starter Guide** — a full-page tabbed interface embedded in the blade file itself. The guide includes:
-
-| Tab | Contents |
-|-----|----------|
-| **Getting Started** | 4-step instructions, live context values, working live examples |
-| **Starter Template** | Copy-paste ready blank clinical page with syntax highlighting |
-| **Components** | Snippets for alerts, cards, tables, forms, modals — with live preview |
-| **Search Boxes** | Live terminology and drug autocomplete demos with copyable code |
-| **Variables** | All PHP variables available in the view, with live rendered values |
-| **Backend** | How to add routes and a controller for this page |
-
-All code blocks have **copy-to-clipboard** buttons.
-
-To replace the guide with a real page, open the blade file in your editor and replace its content. The file path is shown prominently in the guide banner.
-
-### Variables available in every clinical view
-
-`ClinicalDashboardController::show()` injects these into every view:
-
-```php
-$unitView       // UnitView model — the specific view instance the user selected
-$unit           // Unit model — has ->name, ->institution, ->unitTemplate
-$viewTemplate   // ViewTemplate model — has ->name, ->code, ->blade_path
-$pageTitle      // String: "View Name — Unit Name"
-auth()->user()  // The currently authenticated User model
-```
-
-### Minimal blade file skeleton
-
-```blade
-@extends('layouts.clinical')
-@section('title', $pageTitle)
-
-@push('styles')
-<style>
-    /* page-specific CSS */
-</style>
-@endpush
-
-@section('content')
-
-<div class="mb-4 d-flex align-items-start justify-content-between">
-    <div>
-        <h4 class="fw-bold mb-1">{{ $pageTitle }}</h4>
-        <p class="text-muted small mb-0">
-            {{ $unit->name }} &middot; {{ $unit->institution->name ?? '' }}
-        </p>
-    </div>
-</div>
-
-<div class="card border-0 shadow-sm">
-    <div class="card-body p-4">
-        <!-- your clinical content -->
-    </div>
-</div>
-
-@endsection
-
-@push('scripts')
-<script>
-    // page-specific JS
-    const CSRF = document.querySelector('meta[name="csrf-token"]').content;
-</script>
-@endpush
-```
-
-### Adding backend routes for a clinical page
-
-Place new routes **before** the `/{unitView}` catch-all at the bottom of the clinical group in `routes/web.php`:
-
-```php
-use App\Http\Controllers\Clinical\MyPageController;
-
-Route::get('/{unitView}/my-page',  [MyPageController::class, 'index'])->name('clinical.my-page');
-Route::post('/{unitView}/my-page', [MyPageController::class, 'store'])->name('clinical.my-page.store');
-```
-
-```bash
-php artisan make:controller Clinical/MyPageController
-```
-
-Controller boilerplate:
-
-```php
-namespace App\Http\Controllers\Clinical;
-
-use App\Http\Controllers\Controller;
-use App\Models\UnitView;
-use Illuminate\Http\Request;
-
-class MyPageController extends Controller
-{
-    public function index(UnitView $unitView)
-    {
-        $unit         = $unitView->unit->load('institution', 'unitTemplate');
-        $viewTemplate = $unitView->viewTemplate;
-        $pageTitle    = $viewTemplate->name . ' — ' . $unit->name;
-        $items        = MyModel::where('unit_id', $unit->id)->latest()->get();
-
-        return view('clinical.my.page', compact('unitView', 'unit', 'viewTemplate', 'pageTitle', 'items'));
-    }
-
-    public function store(Request $request, UnitView $unitView)
-    {
-        $data = $request->validate(['notes' => 'required|string']);
-        MyModel::create($data + ['unit_id' => $unitView->unit_id]);
-        return back()->with('success', 'Saved.');
-    }
-}
-```
-
----
-
-## Advanced: Custom Terminology Boxes
-
-Terminology **boxes** are named categories of terms. You can add unlimited custom boxes alongside the 19 built-in system boxes.
-
-### Via Admin UI (recommended)
-
-1. Go to **Admin → Terminology**
-2. Click **Add Custom Box** (top-right)
-3. Enter:
-   - **Box Name** — displayed as the section heading (e.g., `Orthopaedic Findings`)
-   - **Slug** — auto-generated from the name (e.g., `orthopaedic_findings`); this is the value you use as `data-category` in HTML
-   - **Description** — optional note about what the box is for
-4. Save
-
-The new box appears at the bottom of the terminology management page. Add terms to it immediately.
-
-### Deleting a custom box
-
-A custom box can only be deleted when it has no terms. Delete all terms first, then use the trash icon in the box header.
-
-System boxes (the original 19) are protected and cannot be deleted.
-
-### Using the slug in a clinical page
-
-Once you have a custom box with slug `orthopaedic_findings`, add this HTML to any clinical blade file:
-
-```html
-<input type="text"
-       class="form-control terminology-search"
-       data-category="orthopaedic_findings"
-       name="ortho_findings"
-       placeholder="Type a finding...">
-```
-
-The autocomplete is wired up automatically — no JavaScript needed.
-
-The **Implementation Guide** button at the top-right of the Terminology Management page shows all slugs with copy buttons and ready-to-paste code examples.
-
-### Via Seeder (for deployments)
-
-```php
-use App\Models\TerminologyCategory;
-use App\Models\TerminologyTerm;
-
-TerminologyCategory::firstOrCreate(['slug' => 'orthopaedic_findings'], [
-    'name'        => 'Orthopaedic Findings',
-    'slug'        => 'orthopaedic_findings',
-    'description' => 'Musculoskeletal examination findings',
-    'is_system'   => false,
-    'sort_order'  => 100,
-]);
-
-$terms = ['Normal range of motion', 'Limited flexion', 'Joint effusion', 'Crepitus'];
-foreach ($terms as $term) {
-    TerminologyTerm::firstOrCreate([
-        'category' => 'orthopaedic_findings',
-        'term'     => $term,
-    ]);
-}
-```
-
----
-
-## Advanced: Using Terminology in Blade Views
-
-### Simple autocomplete input
-
-```html
-<!-- Search across all terms in a category -->
-<input type="text"
-       class="form-control terminology-search"
-       data-category="presenting_complaints"
-       name="complaint"
-       placeholder="Start typing...">
-```
-
-The `terminology-search` class is wired globally by the clinical layout. Multiple inputs on the same page all work independently.
-
-### AJAX call from JavaScript
-
-```javascript
-fetch(`/terminology/search?category=presenting_complaints&q=${encodeURIComponent(query)}`)
-    .then(r => r.json())
-    .then(terms => {
-        // terms = ["Headache", "Chest pain", "Fever", ...]
-    });
-```
-
-### Search endpoint reference
-
-```
-GET /terminology/search?category={slug}&q={query}
-
-Auth:     Any authenticated user (admin or clinical)
-Params:   category — required, must be a valid slug
-          q        — optional search string (partial match)
-Response: JSON array of strings e.g. ["Headache", "Chest pain"]
-```
-
-### Tag-input pattern (multiple selections)
-
-This is the pattern used in the GMC Doctor view for multi-select terminology fields:
-
-```html
-<div class="position-relative">
-    <input type="text"
-           class="form-control terminology-ac"
-           data-category="presenting_complaints"
-           placeholder="Type to search..."
-           autocomplete="off">
-    <ul class="list-group position-absolute w-100 shadow-sm"
-        id="complaints-suggestions"
-        style="display:none; max-height:200px; overflow-y:auto; z-index:10;"></ul>
-</div>
-<div id="complaints-tags" class="d-flex flex-wrap gap-1 mt-2"></div>
-<input type="hidden" name="presenting_complaints" id="complaints-hidden" value="[]">
-```
-
-```javascript
-document.querySelectorAll('.terminology-ac').forEach(input => {
-    const category    = input.dataset.category;
-    const suggestBox  = document.getElementById(category + '-suggestions');
-    const tagsBox     = document.getElementById(category + '-tags');
-    const hiddenField = document.getElementById(category + '-hidden');
-    let selected      = JSON.parse(hiddenField.value || '[]');
-
-    function renderTags() {
-        tagsBox.innerHTML = selected.map((t, i) =>
-            `<span class="badge bg-primary d-flex align-items-center gap-1">
-                ${t}
-                <button type="button" class="btn-close btn-close-white btn-sm"
-                        data-index="${i}" style="font-size:.6rem;"></button>
-            </span>`
-        ).join('');
-        hiddenField.value = JSON.stringify(selected);
-        tagsBox.querySelectorAll('.btn-close').forEach(btn => {
-            btn.addEventListener('click', () => {
-                selected.splice(parseInt(btn.dataset.index), 1);
-                renderTags();
-            });
-        });
-    }
-
-    let timer;
-    input.addEventListener('input', function () {
-        clearTimeout(timer);
-        const q = this.value.trim();
-        if (!q) { suggestBox.style.display = 'none'; return; }
-
-        timer = setTimeout(() => {
-            fetch(`/terminology/search?category=${category}&q=${encodeURIComponent(q)}`)
-                .then(r => r.json())
-                .then(terms => {
-                    suggestBox.innerHTML = terms
-                        .filter(t => !selected.includes(t))
-                        .map(t => `<li class="list-group-item list-group-item-action py-1 px-2"
-                                       style="cursor:pointer">${t}</li>`)
-                        .join('') || '<li class="list-group-item py-1 px-2 text-muted">No results</li>';
-                    suggestBox.style.display = 'block';
-                    suggestBox.querySelectorAll('li:not(.text-muted)').forEach(li => {
-                        li.addEventListener('click', () => {
-                            selected.push(li.textContent.trim());
-                            renderTags();
-                            input.value = '';
-                            suggestBox.style.display = 'none';
-                        });
-                    });
-                });
-        }, 200);
-    });
-
-    document.addEventListener('click', e => {
-        if (!input.contains(e.target) && !suggestBox.contains(e.target))
-            suggestBox.style.display = 'none';
-    });
-
-    renderTags();
-});
-```
-
-### Saving multi-select terminology in a controller
-
-The hidden input submits a JSON string. Cast the field to `array` in the model:
-
-```php
-// app/Models/VisitNote.php
-protected $casts = [
-    'presenting_complaints' => 'array',
-    // add your custom field here:
-    'orthopaedic_findings'  => 'array',
-];
-```
-
-```php
-// In your controller store() / update():
-$visit->note()->updateOrCreate(
-    ['visit_id' => $visit->id],
-    ['orthopaedic_findings' => $request->input('orthopaedic_findings', [])]
-);
-```
-
-```blade
-{{-- Reading in blade --}}
-@foreach($visit->note->orthopaedic_findings ?? [] as $finding)
-    <span class="badge bg-light text-dark border">{{ $finding }}</span>
-@endforeach
-```
-
-### Adding a new JSON column to visit_notes
-
-```bash
-php artisan make:migration add_orthopaedic_findings_to_visit_notes_table
-```
-
-```php
-// In the migration up():
-$table->json('orthopaedic_findings')->nullable()->after('dermatological_findings');
-```
-
-```bash
-php artisan migrate
-```
-
-Then add `'orthopaedic_findings'` to `$fillable` and `$casts` in `app/Models/VisitNote.php`.
+> 🖼 **Screenshot:** Reports index · `docs/images/reports.png`
 
 ---
 
 ## Database Schema
 
-The file `database.sql` contains the complete schema, system seed data (unit/view/terminology templates), and demo patient data.
-
-### Quick import
-
-```bash
-mysql -u root -p -e "CREATE DATABASE phims CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-mysql -u root -p phims < database.sql
-php artisan db:seed --class=AdminSeeder
+```
+institutions      (parent_id self-ref → hierarchy)
+modules           (code, version, manifest, status)      ← no row = not installed
+module_migrations (per-module ledger)
+module_files      (audit of copied files)
+components        (code, slug, view, props/requires JSON, module_id, status)
+component_usages  (component_id, module, view, short_code, box, category)  ← DERIVED
+unit_templates    (module_id NULL = core, capabilities JSON)
+view_templates    (blade_path, unit_template_id, module_id)
+units             → unit_views → user_views                ← assignment chain
+patients          (FHIR R4 Patient, column by column)      ← the common registration record
+clinic_visits     → visit_notes, blood_pressure_readings, investigations, visit_drugs
+terminology_categories (code_system) → terminology_terms
+concept_mappings  (polymorphic: drug_names + terminology_terms)
+rxnorm_concepts   (local mirror)
+api_keys          (sha256 hash, scopes, expiry, revocation)
 ```
 
-### Core table relationships
+Core migrations are consolidated in `database/migrations/2026_08_01_*`, one create per table.
+Module tables ship inside their packages and are created only by the installer.
 
-```
-institutions (id, name, parent_id, code, email, phone, address)
-    └── units (id, name, unit_number, institution_id, unit_template_id)
-            └── unit_views (id, name, unit_id, view_template_id)
-                    └── [pivot] user_views (user_id, unit_view_id)
-
-unit_templates (id, name, code, is_system)
-    └── view_templates (id, name, code, blade_path, unit_template_id, is_system)
-
-users (id, name, email, role, institution_id, ...)
-    ├── [pivot] user_units (user_id, unit_id)
-    └── [pivot] user_views (user_id, unit_view_id)
-
-terminology_categories (id, name, slug, description, code_system, is_system, sort_order)
-    └── terminology_terms (id, category [→slug], term)
-
-patients (id, name, dob, nic, mobile, phn, address)
-    ├── patient_allergies (id, patient_id, allergen)
-    └── clinic_visits (id, patient_id, unit_id, visit_date, category, status, ...)
-            ├── visit_notes (id, visit_id, presenting_complaints JSON, ...)
-            ├── blood_pressure_readings (id, visit_id, systolic, diastolic)
-            ├── investigations (id, visit_id, name, value)
-            ├── visit_drugs (id, visit_id, type, name, dose, frequency, duration)
-            │       └── prescription_dispensings (id, visit_drug_id, stock_id, qty)
-            └── visit_drug_changes (id, visit_id, action, old_values, new_values)
-
-drug_names (id, name)
-    └── drug_name_defaults (id, drug_name_id, type, dose, unit, frequency, duration)
-
-pharmacy_stock (id, unit_view_id, drug_name, remaining, expiry_date, threshold)
-    └── pharmacy_restock_logs (id, stock_id, action, amount, performed_by)
-
-surgery_cases (id, patient_id, unit_id, arthroplasty_type, reg_no, surgery_done, ...)
-
-── Interoperability ──────────────────────────────────────────────────────────
-
-concept_mappings (id, mappable_type, mappable_id, system, code, display, is_primary)
-    ↑ polymorphic — one row = one FHIR Coding.
-      Shared by drug_names and terminology_terms; a concept may hold several codings.
-
-rxnorm_concepts (rxcui, name, tty)
-    ↑ local mirror of the RxNorm dictionary — `php artisan rxnorm:sync`
-
-api_keys (id, name, key_prefix, key_hash, scopes, institution_id,
-          last_used_at, expires_at, revoked_at, created_by)
-    ↑ only the SHA-256 hash is stored; the plaintext is shown once
-```
-
-### Why one mapping table, not a column per system
-
-`concept_mappings` is **polymorphic**, so `drug_names` and `terminology_terms` share it —
-and so a concept can carry codings from several systems at once, which is the entire point
-of a mapping table. Future coded entities (allergies, procedures) reuse it without a schema
-change.
-
-The `HasConceptMappings` trait (`app/Models/Concerns/`) provides `addMapping()`, `isCoded()`
-and `toCodeableConcept()`, which emits a valid **FHIR CodeableConcept**. System URIs live in
-`config/terminology.php`, not at the export site.
-
-### Interoperability code layout
-
-| Path | Purpose |
-|------|---------|
-| `config/fhir.php` | **Single source of truth** for the API surface — the CapabilityStatement, the admin endpoint reference and the scope picker are all generated from it, so they cannot drift |
-| `config/terminology.php` | Code systems, their FHIR URIs, and which box binds to which |
-| `routes/fhir.php` | The `/fhir` routes — stateless, no session, no CSRF |
-| `app/Support/Fhir/Mapper.php` | Records → FHIR resources |
-| `app/Support/Fhir/TerminologyCoder.php` | Free text → coded `CodeableConcept` |
-| `app/Http/Middleware/AuthenticateApiKey.php` | Key + scope enforcement |
-
-### is_system flag
-
-`unit_templates`, `view_templates`, and `terminology_categories` all have an `is_system` boolean column.
-
-| `is_system` | Meaning |
-|-------------|---------|
-| `true` | Seeded by the system; protected from deletion in the admin UI |
-| `false` | Created via the admin UI; can be deleted when no longer in use |
-
-### Visit categories
-
-| Value | Description |
-|-------|-------------|
-| `opd` | General OPD visit |
-| `new_clinic_visit` | First clinic attendance |
-| `recurrent_clinic_visit` | Follow-up clinic visit |
-| `urgent` | Urgent / priority case |
-
-### Visit statuses
-
-| Value | Meaning |
-|-------|---------|
-| `waiting` | In queue, not yet seen |
-| `in_progress` | Currently with doctor |
-| `visited` | Doctor done, awaiting pharmacy |
-| `dispensed` | Pharmacy dispensed |
-| `cancelled` | Removed from queue |
+**Module-owned tables reference core rows as plain ints — never FK constraints across the
+boundary.**
 
 ---
 
 ## Testing
 
 ```bash
-# One-time: create the test database
+# One-time: the suite runs against a SEPARATE database
 mysql -u root -p -e "CREATE DATABASE phims_test;"
 
 php artisan test
+php artisan test tests/Feature/ModuleSystemTest.php
 ```
 
-> **Tests run against `phims_test`, not `phims`.** `RefreshDatabase` drops every table it
-> touches — without the separate database configured in `phpunit.xml`, running the suite
-> would destroy your development data.
+`phpunit.xml` points at `phims_test` so `RefreshDatabase` cannot drop your development data.
 
-The suite covers standards coding (`tests/Feature/ConceptMappingTest.php`) and the FHIR API
-(`tests/Feature/FhirApiTest.php`), including that keys are hashed and never stored, that a
-key without the right scope is refused, that codings survive onto FHIR resources, and that an
-unmapped concept returns `text` with no fabricated `coding`.
+> The suite takes roughly **16 minutes** — the module tests re-migrate per test. For a quick
+> check of blade changes, `php artisan view:cache` compiles every template in about a second and
+> catches syntax errors without touching the database.
+
+---
+
+## Troubleshooting
+
+**Antivirus deletes test files.** Some AV products quarantine PHP test files when PHPUnit
+executes them, and the deletion looks like a missing file. Whitelist the repository folder, then
+`git checkout -- tests/`.
+
+**Absolute URLs point at the wrong path.** `APP_URL` must match the folder name exactly.
+Browsing still works because you type the real path, but generated redirects will not.
+
+**A module's page shows "module disabled".** Install ≠ enable. A fresh install lands switched
+off; press Enable, or use `module:install <code> --enable`.
+
+**`route:cache` breaks module routes.** Do not use it. Module routes are database-conditional.
+
+**A component renders nothing.** Check it is enabled at Admin → Components, and that its owning
+module is enabled.
+
+**A new `<x-ohims.* />` tag does not appear in the usage table.** Run `php artisan components:sync`.
 
 ---
 
 ## License
 
-OpenHIMS2 is open-source software licensed under the [MIT License](LICENSE).
-
----
+MIT.
 
 ## Contributing
 
-Pull requests are welcome. For major changes, please open an issue first to discuss what you would like to change.
+Issues and pull requests welcome at
+[github.com/madusankabibile/OpenHIMS2-core](https://github.com/madusankabibile/OpenHIMS2-core).
 
-When contributing a new clinical view template:
-1. Use Admin → View Templates to create it (blade file is auto-scaffolded)
-2. Replace the developer guide content in the blade file with your clinical page
-3. Optionally add it to `ViewTemplateSeeder.php` for reproducible deployments
-4. Update this README with the new template details
+Two things worth reading before a substantial change:
+
+- **[`CLAUDE.md`](CLAUDE.md)** — architecture and the reasoning behind each decision
+- **[`docs/COMPONENTS.md`](docs/COMPONENTS.md)** — the component system in full

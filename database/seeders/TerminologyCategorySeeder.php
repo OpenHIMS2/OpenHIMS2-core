@@ -31,10 +31,19 @@ class TerminologyCategorySeeder extends Seeder
             ['slug' => 'dermatological_findings',   'name' => 'Dermatological Findings'],
         ];
 
+        // Bind each box to its default code system on first creation. An admin
+        // override (changed code_system) survives re-seeding because
+        // firstOrCreate never touches existing rows.
+        $defaults = config('terminology.category_defaults', []);
+
         foreach ($categories as $i => $cat) {
             TerminologyCategory::firstOrCreate(
                 ['slug' => $cat['slug']],
-                array_merge($cat, ['is_system' => true, 'sort_order' => $i])
+                $cat + [
+                    'code_system' => $defaults[$cat['slug']] ?? null,
+                    'is_system'   => true,
+                    'sort_order'  => $i,
+                ]
             );
         }
     }

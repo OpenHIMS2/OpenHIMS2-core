@@ -57,9 +57,4 @@ class VisitDrug extends Model
     {
         return $this->belongsTo(User::class, 'updated_by');
     }
-
-    public function dispensings()
-    {
-        return $this->hasMany(PrescriptionDispensing::class, 'visit_drug_id');
-    }
 }

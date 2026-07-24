@@ -45,7 +45,13 @@ class LoginController extends Controller
         // Unit admins land on their unit's home like any clinical user; user
         // management is an extra reached from the app launcher. With no view
         // assigned, they still have somewhere to go — the user list.
-        $assignedViews = $user->views;
+        // Views owned by a disabled module don't count — landing a user
+        // directly on a switched-off page would dead-end them.
+        $assignedViews = $user->views()
+            ->with('viewTemplate.unitTemplate.module')
+            ->get()
+            ->filter(fn ($view) => $view->viewTemplate?->unitTemplate?->isAvailable() ?? true)
+            ->values();
 
         if ($assignedViews->isEmpty()) {
             if ($user->isUnitAdmin()) {

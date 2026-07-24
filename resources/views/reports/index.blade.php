@@ -163,7 +163,9 @@
             @endif
         </div>
 
-        @php $isOrtho = optional($unit->unitTemplate)->code === 'ORTHO'; @endphp
+        {{-- The ortho register report ships with the ORTHO module; the route
+             only exists while that module is enabled. --}}
+        @php $isOrtho = optional($unit->unitTemplate)->code === 'ORTHO' && Route::has('reports.monthly-ortho'); @endphp
 
         @if($isOrtho)
 
@@ -501,7 +503,7 @@
 @endif
 
 
-@if($unit && optional($unit->unitTemplate)->code === 'ORTHO')
+@if($unit && optional($unit->unitTemplate)->code === 'ORTHO' && Route::has('reports.monthly-ortho'))
 {{-- ═══════════════════════════════════════════════════════════════════
      Monthly Arthroplasty Report Modal (ORTHO register)
 ═══════════════════════════════════════════════════════════════════ --}}

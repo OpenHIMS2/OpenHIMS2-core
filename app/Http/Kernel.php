@@ -66,9 +66,10 @@ class Kernel extends HttpKernel
         'verified' => \Illuminate\Auth\Middleware\EnsureEmailIsVerified::class,
 
         // ── OpenHIMS2 access-mode middleware ──────────────────────────────
-        'admin'      => \App\Http\Middleware\AdminMiddleware::class,
-        'clinical'   => \App\Http\Middleware\ClinicalMiddleware::class,
-        'unit.admin' => \App\Http\Middleware\UnitAdminMiddleware::class,
-        'apikey'     => \App\Http\Middleware\AuthenticateApiKey::class,
+        'admin'          => \App\Http\Middleware\AdminMiddleware::class,
+        'clinical'       => \App\Http\Middleware\ClinicalMiddleware::class,
+        'unit.admin'     => \App\Http\Middleware\UnitAdminMiddleware::class,
+        'apikey'         => \App\Http\Middleware\AuthenticateApiKey::class,
+        'module.enabled' => \App\Http\Middleware\EnsureModuleEnabled::class,
     ];
 }

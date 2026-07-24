@@ -1,0 +1,38 @@
+{
+    "code": "ortho",
+    "name": "Orthopedic Surgery Register",
+    "version": "1.0.0",
+    "description": "Arthroplasty register (THR/TKR/TSR): one case per patient with TYPE/NNN/YYYY registration numbers, referrals and postponement tracking, surgery statistics, a monthly register report, and FHIR Procedure resources.",
+    "requires": { "core": ">=2.0.0" },
+    "unit_template": {
+        "code": "ORTHO",
+        "name": "Orthopedic Clinic - surgery register",
+        "capabilities": ["surgical_register"]
+    },
+    "view_templates": [
+        { "code": "ortho-doctor", "name": "Ortho - Doctor View", "blade_path": "clinical.ortho.doctor" },
+        { "code": "ortho-nurse",  "name": "Ortho - Nurse View",  "blade_path": "clinical.ortho.nurse" }
+    ],
+    "copies": {
+        "src":        "app/Modules/ORTHO",
+        "views":      "resources/views/clinical/ortho",
+        "routes":     "routes/modules/ortho.php",
+        "migrations": "database/migrations/modules/ortho",
+        "seeders":    "database/seeders/Modules/ORTHO"
+    },
+    "seeders": [],
+    "demo_seeder": "Database\\Seeders\\Modules\\ORTHO\\OrthoDemoSeeder",
+    "api": {
+        "endpoints": [],
+        "consumes": []
+    },
+    "terminology": [],
+    "reports": [
+        { "name": "Monthly Arthroplasty Register Report", "route": "reports.monthly-ortho" }
+    ],
+    "fhir": {
+        "resources": {
+            "Procedure": "App\\Modules\\ORTHO\\Fhir\\ProcedureMapper"
+        }
+    }
+}

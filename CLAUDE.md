@@ -4,8 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-OpenHIMS2 — Health Information Management System. Laravel 10.10, MySQL (`phims` DB), XAMPP.
-Admin login: `admin` / `password`
+OpenHIMS2 — Health Information Management System. Laravel 10.10, MySQL (DB name from
+`.env` `DB_DATABASE`, currently `openhims2`), XAMPP.
+Admin login: `admin@phims.lk` / `password`
+
+**The GMC core + installable modules.** The General Medical Clinic (patients, queue,
+visit notes, prescribing, terminology, FHIR API) is the always-present core. Every other
+unit template — GP (pharmacy), DC, GI, ORTHO, OFFICE — is an installable module living in
+`modules/<CODE>/` and installed from `/admin/modules` (or `php artisan module:install <code>`).
 
 ## Setup Commands
 
@@ -16,13 +22,21 @@ npm install bootstrap bootstrap-icons
 # 2. Copy Bootstrap to public/vendor/ (run once, or after npm install)
 php artisan app:publish-assets
 
-# 3. Migrate and seed (admin user + static templates)
+# 3. Migrate and seed the CORE (admin user + GMC template + terminology)
 php artisan migrate:fresh --seed
 
-# 4. Mirror the RxNorm concept list (needed before drugs can be coded)
+# 4. Install whichever modules the deployment needs (admin UI or CLI)
+php artisan module:install gp
+php artisan module:install ortho     # dc / gi / office likewise
+
+# 5. Mirror the RxNorm concept list (needed before drugs can be coded)
 php artisan rxnorm:sync
 
-# 5. Serve (or use XAMPP at http://localhost/OpenHIMS2 — the root .htaccess
+# 6. Re-scan the reusable components after editing a blade that calls one
+#    (the seeder and the module installer already do this for you)
+php artisan components:sync
+
+# 7. Serve (or use XAMPP at http://localhost/OpenHIMS2-core — the root .htaccess
 #    rewrites into public/, so no /public in the URL)
 php artisan serve
 ```
@@ -57,16 +71,35 @@ Both middleware aliases are in `app/Http/Kernel.php`. The `admin` middleware (`a
 
 ### Database Schema
 
+Core migrations are consolidated in `database/migrations/2026_08_01_*` (one create per
+table). Module tables ship inside their packages and are created only by the installer.
+
 ```
-institutions   (id, name, parent_id self-ref)
-unit_templates (id, name, code)               ← seeded, static
-view_templates (id, name, code, blade_path, unit_template_id) ← seeded, static
-units          (id, name, institution_id, unit_template_id)
-unit_views     (id, name, unit_id, view_template_id)
-user_units     (user_id, unit_id)             ← pivot
-user_views     (user_id, unit_view_id)        ← pivot
-users          (standard + role, institution_id)
+institutions     (id, name, code, contact fields, parent_id self-ref)
+modules          (id, code, name, version, manifest JSON, status enabled|disabled,
+                  installed_at/by, api_key_id)   ← no row = not installed
+module_migrations(module_id, migration, batch)   ← per-module ledger for the admin UI
+module_files     (module_id, source, target)     ← audit of copied files
+patients         (the common registration record — name/identifiers/telecom/address/
+                  maritalStatus/language/contact, laid out against FHIR R4 Patient;
+                  institution_id + registered_unit_id/by/at = managingOrganization
+                  + provenance. Holds nothing visit-shaped.)
+components       (id, code, slug, name, view, props/requires/capabilities/routes JSON,
+                  module_id NULL=core, status enabled|disabled)  ← reusable UI blocks
+component_usages (component_id, module_code, view_name, blade_path, short_code,
+                  box_label, terminology_category)   ← DERIVED, rewritten by the scanner
+unit_templates   (id, name, code, module_id NULL=core, capabilities JSON, is_system)
+view_templates   (id, name, code, blade_path, unit_template_id, module_id)
+units            (id, name, institution_id, unit_template_id)
+unit_views       (id, name, unit_id, view_template_id)
+user_units       (user_id, unit_id)              ← pivot
+user_views       (user_id, unit_view_id)         ← pivot
+users            (standard + role admin|unit_admin|user, institution_id)
 ```
+
+Module-owned tables (`pharmacy_stock`, `prescription_dispensings`,
+`pharmacy_restock_logs` for GP; `surgery_cases` for ORTHO) reference core rows as
+**plain ints — never FK constraints across the module/core boundary**.
 
 ### Key Models
 
@@ -90,12 +123,133 @@ users          (standard + role, institution_id)
 
 All CSS/JS served from **local files** in `public/vendor/bootstrap/` and `public/vendor/bootstrap-icons/`. No Vite build. Re-run `php artisan app:publish-assets` to update after `npm install`.
 
-### Static Seed Data
+### Reusable Components
 
-**Unit Templates:** GMC, DC, GI, GP, ORTHO, OFFICE
-**View Templates (14):** GMC (doctor/clerk/nurse), DC (doctor/clerk/nurse), GI (doctor/clerk/nurse), GP (pharmacist/clerk), Ortho (doctor/nurse), Office (staff)
+Six clinical blocks exist once and are called by tag, not reimplemented per view.
+Browsable at `/admin/components`; full guide in `docs/COMPONENTS.md`.
 
-Admin creates *instances* of these: institutions → units → unit_views → assign to users.
+| Short code | Tag | Block |
+|---|---|---|
+| `PT-REG` | `<x-ohims.patient-registration />` | personal details + duplicate check + guardian branch |
+| `BP-VITAL` | `<x-ohims.blood-pressure />` | BP capture, chart/table toggle across visits |
+| `INV-LAB` | `<x-ohims.investigations />` | results grouped by test, chart per group |
+| `DRG-CLINIC` | `<x-ohims.clinic-drugs />` | standing chart + change list + visit summary |
+| `DRG-MGMT` | `<x-ohims.management-drugs />` | this visit's prescription + pharmacy availability |
+| `TERM-BOX` | `<x-ohims.terminology-input />` | tag input bound to one terminology category |
+
+- **A component owns only what is the same in every unit.** `PT-REG` is *personal details
+  only* — who the patient is. Visit category, OPD number and admission vitals describe an
+  **attendance**, which each unit template means differently (a pharmacy has no visit
+  category, a surgical register no OPD number), so they stay with the caller and are passed
+  into the component's **slot**, rendering as a second column inside the same form. No slot
+  → personal details full width, which is what the edit page wants. The general rule: when
+  a `showX` flag appears to switch a block off for one caller, that block wants to be a slot.
+- **Registering ≠ admitting.** `/clinical/{unitView}/patients/new`
+  (`clinical.patients.new`) is PT-REG alone: it writes the patient and **creates no visit
+  and no queue entry**. Any module links to it, optionally with `?return=/some/path` to get
+  the clerk back — a site-relative path only, or the parameter would be an open redirect.
+  Success flashes `registered_patient_id`. `institution_id` / `registered_unit_id` /
+  `registered_by` / `registered_at` are stamped once at creation and never rewritten by a
+  later edit: correcting a name from another unit does not move where the patient was
+  registered. Still exactly one `patients` table — a patient registered at the pharmacy is
+  the same patient the clinic sees.
+- **The registration record is FHIR R4 Patient, column by column.** `config/patients.php`
+  holds the coded value sets (administrative-gender, HL7 v3 MaritalStatus, HL7 v3 RoleCode
+  for the guardian relationship, BCP-47 for language) and is read by *both* the form's
+  `<option>` lists and `Mapper::patient()`, so an option and the code it exports cannot
+  drift. The mapper never invents a code — an unrecorded relationship emits `text` with no
+  `coding` — and never emits an element nobody filled in, including an address carrying only
+  the defaulted country. Only name, gender and address are required; the rest sit in an
+  *Additional details* disclosure, because an uncoded patient is a valid patient.
+- **The blades call, they do not implement.** `clinical/gmc/doctor/visit.blade.php` went
+  from 4046 lines to ~670: what is left is the patient header, the allergy list and the
+  End Visit action. Everything clinical is a tag. Fix the component, not the page.
+- **`config/components.php` is the source of truth** for the core's components (as
+  `config/fhir.php` is for the API surface); a module adds its own through the
+  `components` key of its manifest, with the blade copied from `modules/<CODE>/components/`
+  to `resources/views/components/ohims/` by a `copies` entry.
+- **Usage is discovered, not declared.** `ComponentScanner` reads the blades for
+  `<x-ohims.* />` and rewrites `component_usages` wholesale — a hand-edited row is
+  overwritten by the next scan. Blade comments are stripped first, so a tag named in a
+  comment is documentation, not a call site. Module views are read from the **package**,
+  never from the installer's copies. `php artisan components:sync` (or the Rescan button);
+  `ModuleInstaller::refresh()` runs it on install/enable/disable/uninstall.
+- **`TERM-BOX` gets one row per input box, not per view** — each call site passes its own
+  `code`, `label` and `category`, which is what makes the admin table read
+  *id · module · input box · terminology table · short code*. Write one tag per box; a
+  `@foreach` over boxes collapses five entries into one row of unresolved expressions.
+- **Disabled ≠ removed.** A disabled component (or one owned by a disabled module) renders
+  nothing while its tags stay in the blades. It cannot be disabled while an enabled
+  component depends on it.
+- **DRG-MGMT asks GP for stock over `ModuleApi::callSoft`**, never by querying
+  `pharmacy_stock` — a direct cross-boundary query fatals the moment GP is uninstalled and
+  its tables are dropped. No pharmacy, no availability column; prescribing is unaffected.
+
+### Installable Modules
+
+Package layout (source of truth; the installer copies from here into the app):
+
+```
+modules/<CODE>/
+  module.json                ← manifest: code, version, unit_template+capabilities,
+                               view_templates, copies map, seeders, api endpoints/consumes,
+                               terminology boxes, reports, fhir mappers
+  database/migrations/       → copied to database/migrations/modules/<code>/
+  database/seeders/          → database/seeders/Modules/<CODE>/  (ns Database\Seeders\Modules\<CODE>)
+  resources/views/           → resources/views/clinical/<code>/
+  routes/web.php             → routes/modules/<code>.php  (declares its own route groups)
+  src/                       → app/Modules/<CODE>/        (ns App\Modules\<CODE> — existing
+                               PSR-4 App\ map picks it up, NO composer step at install)
+```
+
+- **Install** (`Admin/ModuleController` → `app/Services/Modules/ModuleInstaller.php`):
+  copy files → `migrate --path` → register templates/terminology → run seeders → issue a
+  `type=module` API key (plaintext shown once). **A fresh install lands switched OFF** —
+  activation is a separate Enable click (CLI: `module:install <code> --enable`); a forced
+  re-install keeps the current on/off state. Idempotent; `module:install <code>` is the
+  CLI twin. Copy targets are **gitignored generated artifacts** — edit `modules/<CODE>/`
+  and re-install, never the copies.
+- **Disable vs Uninstall.** *Disable* is a status flip — files, tables and data all stay;
+  the module vanishes from the launcher, unit/view creation, clinical dispatch
+  (`clinical.module-disabled` blade), its routes and its API endpoints. *Uninstall*
+  (`ModuleInstaller::uninstall`, `module:uninstall <code>`) fully reverses the install:
+  `migrate:reset --path` drops the module's tables (data destroyed), every copied file is
+  deleted, its templates/terminology/service key/registry row are removed, **and every
+  unit built on the module's template is deleted too** (its unit_views, assignments and
+  clinic_visits follow through the core FK cascades; patients always stay) — the card
+  returns to "Not installed" and Install rebuilds it fresh. A fresh deployment starts
+  with **no modules installed**.
+- **Discovery** (`ModuleRegistry`) scans `modules/*/module.json`; a `modules` row exists
+  only after install. The admin cards page shows GMC core + every discovered package;
+  a card's detail page renders the package's full source (migrations, seeders, blades,
+  routes, PHP) in code tabs *before* install.
+- **Inter-module API** (the only way clinical data crosses the boundary): named endpoints
+  in `ModuleApiRegistry` — core's from `config/modules.php`, a module's from its manifest.
+  In-app calls go through `ModuleApi::call()/callSoft()` (in-process by default; HTTP self-
+  calls would deadlock single-worker XAMPP), and the same endpoints are served over HTTP at
+  `/api/modules/{module}/{endpoint}` behind `apikey` auth + per-endpoint scopes — set
+  `MODULES_API_DRIVER=http` to send in-app calls over the wire instead. Example: the GMC
+  doctor's stock badge is `ModuleApi::callSoft('gp', 'stock.availability', ...)`, and the GP
+  pharmacist reads queue/prescriptions via `core.visits.*`. Fail-soft everywhere: an absent
+  pharmacy must never break prescribing.
+- **Capabilities, not code checks.** `unit_templates.capabilities` (queue, prescribing,
+  bp_trends, inv_charts, pharmacy_dispense, surgical_register) + `hasCapability()` replace
+  `code === 'GMC'` branching. DC/GI are views-only modules that reuse the core clinical
+  controllers (capability consumption, not data access).
+- **`route:cache` must not be used** — module routes are DB-conditional; the installer runs
+  `route:clear` after every change.
+- Module extension points ride the manifest: `reports` (reports page), `fhir.resources`
+  (e.g. ORTHO's `Procedure` mapper — served and advertised in the CapabilityStatement only
+  while enabled).
+
+### Seed Data
+
+**Core seeds only GMC** (`CoreTemplateSeeder`): unit template + doctor/clerk/nurse views.
+Module templates/views are registered by the installer from each manifest. `DemoSeeder`
+seeds the core demo graph, skips units/users of uninstalled modules, then runs each enabled
+module's `demo_seeder` (GP stock, ortho cases).
+
+Admin creates *instances*: institutions → units → unit_views → assign to users.
 
 **Coded terminology (~380 coded terms):** every box bound to a code system is seeded by a
 subclass of `CodedTerminologySeeder`, which refuses to write a code into a box bound to a
@@ -134,11 +288,14 @@ rebound without touching the terms.
 
 Every code was verified against the NLM Clinical Table Search Service before being written down.
 
-### Ortho Unit (arthroplasty register)
+### Ortho Unit (arthroplasty register — ORTHO module)
 
 An ORTHO unit ("Orthopedic Clinic - surgery register") runs a surgery register instead of a
-queue. `surgery_cases` holds one arthroplasty case (THR/TKR/TSR) per patient, linked to the
-shared `patients` table — demographics live on the patient, surgical fields on the case.
+queue. The whole feature ships as the ORTHO module (`modules/ORTHO/`): `SurgeryCase` model,
+`OrthoController`, blades, the `surgery_cases` migration, the monthly register report and
+the FHIR `Procedure` mapper. `surgery_cases` holds one arthroplasty case (THR/TKR/TSR) per
+patient, linked to the shared `patients` table — demographics live on the patient, surgical
+fields on the case.
 
 - The **New surgery case** modal either picks an existing patient or registers a new one
   inline, using the same fields and the same NIC/mobile duplicate check as
@@ -165,6 +322,10 @@ able to print another unit's data by editing it.
 The **clinic confirmation letter** is a signed clinical document: it names the unit in the
 letterhead and body, and signs with the generating doctor (`Auth::user()`) — name,
 specialty, qualification, registration number — not a generic "Medical Officer In Charge".
+
+Module reports (the ortho monthly register) register their own `/reports/...` route from
+the module's routes file; the reports index shows them only when the unit's template
+matches *and* `Route::has()` confirms the module is enabled.
 
 ### Standards Coding (interoperability)
 

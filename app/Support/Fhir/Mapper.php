@@ -9,7 +9,6 @@ use App\Models\Institution;
 use App\Models\Investigation;
 use App\Models\Patient;
 use App\Models\PatientAllergy;
-use App\Models\SurgeryCase;
 use App\Models\VisitDrug;
 
 /**
@@ -29,30 +28,41 @@ class Mapper
 
     public function patient(Patient $p): array
     {
+        $address = $p->toFhirAddress();
+
         return array_filter([
-            'resourceType' => 'Patient',
-            'id'           => (string) $p->id,
-            'identifier'   => $this->patientIdentifiers($p),
-            'active'       => true,
-            'name'         => [['use' => 'official', 'text' => $p->name]],
-            'telecom'      => $this->telecom($p->mobile),
-            'gender'       => $this->gender($p->gender),
-            'birthDate'    => $p->dob?->toDateString(),
-            'address'      => $p->address ? [['use' => 'home', 'text' => $p->address]] : [],
-            'contact'      => $this->guardian($p),
+            'resourceType'  => 'Patient',
+            'id'            => (string) $p->id,
+            'identifier'    => $this->patientIdentifiers($p),
+            // A deceased patient's record is not active, and saying so is the
+            // difference between "no longer attending" and "never existed".
+            'active'        => ! $p->isDeceased(),
+            'name'          => [$p->toHumanName()],
+            'telecom'       => $p->toTelecom(),
+            'gender'        => $this->gender($p->gender),
+            'birthDate'     => $p->dob?->toDateString(),
+            'deceasedDateTime' => $p->deceased_date?->toDateString(),
+            'address'       => $address ? [$address] : [],
+            'maritalStatus' => $this->maritalStatus($p->marital_status),
+            'communication' => $this->communication($p->preferred_language),
+            'contact'       => $this->guardian($p),
+            'managingOrganization' => $p->institution_id
+                ? ['reference' => 'Organization/' . $p->institution_id]
+                : null,
         ], fn ($v) => $v !== null && $v !== []);
     }
 
     private function patientIdentifiers(Patient $p): array
     {
-        $ids = [];
+        $systems = config('patients.identifier_systems', []);
+        $ids     = [];
 
         // The PHN is this system's own handle on the patient; the NIC is the
         // national one, and is what another Sri Lankan system will match on.
         if ($p->phn) {
             $ids[] = [
                 'use'    => 'usual',
-                'system' => url('/fhir/identifier/phn'),
+                'system' => $systems['phn'] ?? url('/fhir/identifier/phn'),
                 'value'  => $p->phn,
             ];
         }
@@ -61,38 +71,114 @@ class Mapper
             $ids[] = [
                 'use'    => 'official',
                 'type'   => ['text' => 'National Identity Card'],
-                'system' => 'http://moh.gov.lk/nic',
+                'system' => $systems['nic'] ?? 'http://moh.gov.lk/nic',
                 'value'  => $p->nic,
+            ];
+        }
+
+        // The patient with no NIC — a foreign national, a child — is still
+        // identifiable, and dropping the passport would lose the only handle
+        // an external system has on them.
+        if ($p->passport_no) {
+            $ids[] = [
+                'use'    => 'secondary',
+                'type'   => ['text' => 'Passport Number'],
+                'system' => $systems['passport'] ?? 'http://moh.gov.lk/passport',
+                'value'  => $p->passport_no,
             ];
         }
 
         return $ids;
     }
 
+    /**
+     * Patient.contact. Emitted whenever anything about the guardian is known;
+     * the relationship is coded from HL7 v3 RoleCode when it was recorded and
+     * falls back to plain text rather than guessing a code.
+     */
     private function guardian(Patient $p): array
     {
-        if (! $p->guardian_nic && ! $p->guardian_mobile) {
+        if (! $p->guardian_nic && ! $p->guardian_mobile && ! $p->guardian_name) {
             return [];
         }
 
+        $relationships = config('patients.guardian_relationship', []);
+        $code          = $p->guardian_relationship;
+
+        $relationship = $code && isset($relationships[$code])
+            ? [[
+                'coding' => [[
+                    'system'  => 'http://terminology.hl7.org/CodeSystem/v3-RoleCode',
+                    'code'    => $code,
+                    'display' => $relationships[$code],
+                ]],
+                'text' => $relationships[$code],
+            ]]
+            : [['text' => 'Guardian']];
+
         return [array_filter([
-            'relationship' => [['text' => 'Guardian']],
-            'telecom'      => $this->telecom($p->guardian_mobile),
+            'relationship' => $relationship,
+            'name'         => $p->guardian_name ? ['text' => $p->guardian_name] : null,
+            'telecom'      => $p->guardian_mobile
+                ? [['system' => 'phone', 'value' => $p->guardian_mobile, 'use' => 'mobile']]
+                : [],
         ], fn ($v) => $v !== null && $v !== [])];
     }
 
-    private function telecom(?string $mobile): array
+    /** Patient.maritalStatus — HL7 v3 MaritalStatus, or nothing. */
+    private function maritalStatus(?string $code): ?array
     {
-        return $mobile ? [['system' => 'phone', 'value' => $mobile, 'use' => 'mobile']] : [];
+        $statuses = config('patients.marital_status', []);
+
+        if (! $code || ! isset($statuses[$code])) {
+            return null;
+        }
+
+        return [
+            'coding' => [[
+                'system'  => 'http://terminology.hl7.org/CodeSystem/v3-MaritalStatus',
+                'code'    => $code,
+                'display' => $statuses[$code],
+            ]],
+            'text' => $statuses[$code],
+        ];
     }
 
+    /** Patient.communication — BCP-47, as FHIR requires for language. */
+    private function communication(?string $language): array
+    {
+        $languages = config('patients.languages', []);
+
+        if (! $language || ! isset($languages[$language])) {
+            return [];
+        }
+
+        return [[
+            'language' => [
+                'coding' => [[
+                    'system'  => 'urn:ietf:bcp:47',
+                    'code'    => $language,
+                    'display' => $languages[$language],
+                ]],
+                'text' => $languages[$language],
+            ],
+            'preferred' => true,
+        ]];
+    }
+
+    /**
+     * Patient.gender has a required binding to administrative-gender, so an
+     * unrecognised value must become `unknown`, never be passed through.
+     */
     private function gender(?string $g): ?string
     {
         return match (mb_strtolower((string) $g)) {
             'male', 'm'   => 'male',
             'female', 'f' => 'female',
+            'other', 'o'  => 'other',
+            'unknown'     => 'unknown',
             ''            => null,
-            default       => 'other',
+            default       => 'unknown',
         };
     }
 
@@ -347,23 +433,7 @@ class Mapper
         ], fn ($v) => $v !== null && $v !== []);
     }
 
-    // ── Procedure ────────────────────────────────────────────────────────────
-
-    public function procedure(SurgeryCase $c): array
-    {
-        return array_filter([
-            'resourceType' => 'Procedure',
-            'id'           => (string) $c->id,
-            'identifier'   => [['system' => url('/fhir/identifier/surgery'), 'value' => $c->reg_no]],
-            'status'       => $c->surgery_done ? 'completed' : 'preparation',
-            'code'         => ['text' => trim($c->arthroplasty_type . ' ' . ($c->surgery_category ?? ''))],
-            'subject'      => ['reference' => "Patient/{$c->patient_id}"],
-            'performedDateTime' => $c->surgery_done ? $c->surgery_date?->toDateString() : null,
-            'bodySite'     => $c->side ? [['text' => $c->side]] : [],
-            'reasonCode'   => $c->indication ? [['text' => $c->indication]] : [],
-            'note'         => $c->implant_detail ? [['text' => $c->implant_detail]] : [],
-        ], fn ($v) => $v !== null && $v !== []);
-    }
+    // Procedure mapping ships with the ORTHO module (ProcedureMapper).
 
     // ── Medication (the drug dictionary itself) ──────────────────────────────
 

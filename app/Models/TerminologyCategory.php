@@ -7,8 +7,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class TerminologyCategory extends Model
 {
-    protected $fillable = ['name', 'slug', 'description', 'code_system', 'is_system', 'sort_order'];
+    protected $fillable = ['name', 'slug', 'description', 'code_system', 'module_id', 'is_system', 'sort_order'];
     protected $casts    = ['is_system' => 'boolean'];
+
+    public function module()
+    {
+        return $this->belongsTo(Module::class);
+    }
 
     public function terms(): HasMany
     {

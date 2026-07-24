@@ -1,0 +1,41 @@
+{
+    "code": "gp",
+    "name": "General Pharmacy",
+    "version": "1.0.0",
+    "description": "Outpatient pharmacy: dispensing queue fed by the GMC core over the module API, stock ledger with expiry and low-stock tracking, restock log, and a medical-officer oversight dashboard.",
+    "requires": { "core": ">=2.0.0" },
+    "unit_template": {
+        "code": "GP",
+        "name": "General Pharmacy",
+        "capabilities": ["queue", "pharmacy_dispense"]
+    },
+    "view_templates": [
+        { "code": "gp-doctor",     "name": "GP - Doctor View",     "blade_path": "clinical.gp.doctor" },
+        { "code": "gp-pharmacist", "name": "GP - Pharmacist View", "blade_path": "clinical.gp.pharmacist" },
+        { "code": "gp-clerk",      "name": "GP - Clerk View",      "blade_path": "clinical.gp.clerk" }
+    ],
+    "copies": {
+        "src":        "app/Modules/GP",
+        "views":      "resources/views/clinical/gp",
+        "routes":     "routes/modules/gp.php",
+        "migrations": "database/migrations/modules/gp",
+        "seeders":    "database/seeders/Modules/GP"
+    },
+    "seeders": [],
+    "demo_seeder": "Database\\Seeders\\Modules\\GP\\GpDemoSeeder",
+    "api": {
+        "endpoints": [
+            { "name": "stock.availability", "method": "GET", "handler": "App\\Modules\\GP\\Api\\StockApi@availability", "scope": "module.gp.stock.read" },
+            { "name": "stock.levels",       "method": "GET", "handler": "App\\Modules\\GP\\Api\\StockApi@levels",       "scope": "module.gp.stock.read" }
+        ],
+        "consumes": [
+            "core.patients.read",
+            "core.visits.read",
+            "core.visits.dispense",
+            "core.drugs.read",
+            "core.units.read"
+        ]
+    },
+    "terminology": [],
+    "reports": []
+}

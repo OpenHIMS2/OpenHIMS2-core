@@ -1,0 +1,24 @@
+{
+    "code": "dc",
+    "name": "Dental Clinic",
+    "version": "1.0.0",
+    "description": "Dental clinic views on the core patient queue, visit notes and prescribing — a views-only module with no tables or PHP of its own.",
+    "requires": { "core": ">=2.0.0" },
+    "unit_template": {
+        "code": "DC",
+        "name": "Dental Clinic",
+        "capabilities": ["queue", "prescribing"]
+    },
+    "view_templates": [
+        { "code": "dc-doctor", "name": "DC - Doctor View", "blade_path": "clinical.dc.doctor" },
+        { "code": "dc-clerk",  "name": "DC - Clerk View",  "blade_path": "clinical.dc.clerk" },
+        { "code": "dc-nurse",  "name": "DC - Nurse View",  "blade_path": "clinical.dc.nurse" }
+    ],
+    "copies": {
+        "views": "resources/views/clinical/dc"
+    },
+    "seeders": [],
+    "api": { "endpoints": [], "consumes": [] },
+    "terminology": [],
+    "reports": []
+}

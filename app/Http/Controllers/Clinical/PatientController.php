@@ -26,6 +26,84 @@ class PatientController extends Controller
     }
 
     // -----------------------------------------------------------------------
+    // The registration record — who the patient is, and nothing about why they
+    // attended. Shared by every path that writes a patient (the GMC register
+    // page, the pure registration page, the edit page, a module's own modal)
+    // so the same field validates the same way wherever it is entered.
+    //
+    // Coded fields validate against config/patients.php, which is also what the
+    // FHIR mapper reads: a value that passes here is a value the API can export.
+    // -----------------------------------------------------------------------
+    private function registrationRules(?Patient $patient = null): array
+    {
+        $ignore = $patient ? ",{$patient->id}" : '';
+
+        return [
+            // Patient.name
+            'name'                  => 'required|string|max:255',
+            'family_name'           => 'nullable|string|max:255',
+            'given_name'            => 'nullable|string|max:255',
+            // Patient.birthDate
+            'dob'                   => 'nullable|date|before:today',
+            'age'                   => 'nullable|integer|min:0|max:150',
+            // Patient.gender — required binding, so the enum is not negotiable
+            'gender'                => 'required|in:' . implode(',', array_keys(config('patients.gender'))),
+            // Patient.identifier
+            'phn'                   => "nullable|string|max:20|unique:patients,phn{$ignore}",
+            'nic'                   => "nullable|string|max:20|unique:patients,nic{$ignore}",
+            'passport_no'           => 'nullable|string|max:32',
+            // Patient.telecom
+            'mobile'                => "nullable|string|max:20|unique:patients,mobile{$ignore}",
+            'phone_home'            => 'nullable|string|max:20',
+            'email'                 => 'nullable|email|max:255',
+            // Patient.address
+            'address'               => 'required|string|max:1000',
+            'address_city'          => 'nullable|string|max:255',
+            'address_district'      => 'nullable|string|max:255',
+            'address_postal_code'   => 'nullable|string|max:20',
+            'address_country'       => 'nullable|string|size:2',
+            // Patient.maritalStatus / communication
+            'marital_status'        => 'nullable|in:' . implode(',', array_keys(config('patients.marital_status'))),
+            'preferred_language'    => 'nullable|in:' . implode(',', array_keys(config('patients.languages'))),
+            // Patient.contact
+            'guardian_name'         => 'nullable|string|max:255',
+            'guardian_relationship' => 'nullable|in:' . implode(',', array_keys(config('patients.guardian_relationship'))),
+            'guardian_nic'          => 'nullable|string|max:20',
+            'guardian_mobile'       => 'nullable|string|max:20',
+        ];
+    }
+
+    /**
+     * MySQL treats '' as a value, so an empty unique column collides with the
+     * next empty one; only NULL repeats freely. Country is upper-cased because
+     * FHIR Address.country is ISO 3166-1 alpha-2 and 'lk' is not that code.
+     */
+    private function normalise(array $data): array
+    {
+        foreach (['phn', 'nic', 'mobile', 'passport_no', 'phone_home', 'email',
+                  'family_name', 'given_name', 'address_city', 'address_district',
+                  'address_postal_code', 'marital_status', 'preferred_language',
+                  'guardian_name', 'guardian_relationship', 'guardian_nic',
+                  'guardian_mobile'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = ($data[$field] === '' || $data[$field] === null) ? null : $data[$field];
+            }
+        }
+
+        if (! empty($data['address_country'])) {
+            $data['address_country'] = strtoupper($data['address_country']);
+        }
+
+        return $data;
+    }
+
+    /** Only the registration columns, whatever else the request carried. */
+    private function registrationData(array $data, ?Patient $patient = null): array
+    {
+        return array_intersect_key($data, $this->registrationRules($patient));
+    }
+
+    // -----------------------------------------------------------------------
     // GET /{unitView}/register  — show registration form
     // -----------------------------------------------------------------------
     public function create(UnitView $unitView)
@@ -44,17 +122,10 @@ class PatientController extends Controller
     {
         $this->authorizeView($unitView);
 
-        $data = $request->validate([
-            'name'             => 'required|string|max:255',
-            'phn'              => 'nullable|string|max:20|unique:patients,phn',
-            'dob'              => 'nullable|date|before:today',
-            'age'              => 'nullable|integer|min:0|max:150',
-            'gender'           => 'required|in:male,female,other',
-            'nic'              => 'nullable|string|max:20|unique:patients,nic',
-            'mobile'           => 'nullable|string|max:20|unique:patients,mobile',
-            'guardian_nic'     => 'nullable|string|max:20',
-            'guardian_mobile'  => 'nullable|string|max:20',
-            'address'          => 'required|string|max:1000',
+        // Registration fields + the GMC's own attendance fields. The split is
+        // the same one the form makes: the component owns the person, this page
+        // owns the visit.
+        $data = $request->validate($this->registrationRules() + [
             'category'         => 'required|in:opd,new_clinic_visit,recurrent_clinic_visit,urgent',
             'opd_number'       => 'nullable|string|max:20',
             'height'           => 'nullable|numeric|min:1|max:300',
@@ -78,12 +149,9 @@ class PatientController extends Controller
                 ->with('duplicate_already_in_queue', $alreadyInQueue);
         }
 
-        // Null-out empty strings so unique constraint allows multiple nulls
-        $data['phn']    = $data['phn']    ?: null;
-        $data['nic']    = $data['nic']    ?: null;
-        $data['mobile'] = $data['mobile'] ?: null;
+        $data = $this->normalise($data);
 
-        $patient = Patient::create($data);
+        $patient = Patient::create($this->registrationData($data) + $this->provenance($unitView));
         $extras  = array_intersect_key($data, array_flip([
             'opd_number', 'height', 'weight', 'bp_systolic', 'bp_diastolic',
         ]));
@@ -200,6 +268,107 @@ class PatientController extends Controller
         ]);
     }
 
+    // =======================================================================
+    // Pure registration — a person, with no attendance
+    // =======================================================================
+    //
+    // Registering someone and admitting them are different acts, and only the
+    // GMC's OPD desk does both at once. A pharmacy registering a walk-in, a
+    // surgical register enrolling a case, an office unit adding a name to the
+    // roll: all of them need a patient to exist without inventing a visit for
+    // them. That is what this page is, and why any module can link to it.
+    //
+    // The record is scoped to the calling view's unit and institution, which is
+    // what FHIR Patient.managingOrganization names.
+
+    /**
+     * GET /{unitView}/patients/new
+     *
+     * `return` carries the caller's URL through the round trip, so a module
+     * sends the clerk here and gets them back where they were. It is validated
+     * as an in-app path on the way out, never redirected to blind.
+     */
+    public function createPatientOnly(Request $request, UnitView $unitView)
+    {
+        $this->authorizeView($unitView);
+        $unitView->load('unit.institution', 'viewTemplate');
+
+        return view('clinical.patients.new', [
+            'unitView'  => $unitView,
+            'returnTo'  => $this->safeReturnUrl($request->query('return')),
+            'pageTitle' => 'Register Patient — ' . $unitView->unit->name,
+        ]);
+    }
+
+    /**
+     * POST /{unitView}/patients
+     *
+     * Creates the registration record and nothing else — no visit, no queue
+     * entry. A duplicate NIC or mobile stops the write and offers the existing
+     * patient instead, because a second row for the same person is the one
+     * outcome that cannot be undone by editing.
+     */
+    public function storePatientOnly(Request $request, UnitView $unitView)
+    {
+        $this->authorizeView($unitView);
+
+        $data     = $this->normalise($request->validate($this->registrationRules()));
+        $returnTo = $this->safeReturnUrl($request->input('return'));
+
+        $existing = ($data['nic']    ? Patient::where('nic', $data['nic'])->first()       : null)
+            ?? ($data['mobile'] ? Patient::where('mobile', $data['mobile'])->first() : null);
+
+        if ($existing) {
+            return back()
+                ->withInput()
+                ->with('duplicate_patient', $existing)
+                ->with('duplicate_already_in_queue', $this->isAlreadyInQueue($existing->id, $unitView->unit_id));
+        }
+
+        $patient = Patient::create($this->registrationData($data) + $this->provenance($unitView));
+
+        $ref = $patient->phn ?? $patient->name;
+
+        return redirect()
+            ->to($returnTo ?? route('clinical.show', $unitView->id))
+            ->with('success', "Patient {$ref} registered.")
+            ->with('registered_patient_id', $patient->id);
+    }
+
+    /**
+     * FHIR Patient.managingOrganization plus who entered the record.
+     * Set once at creation and never rewritten — a later edit from another unit
+     * corrects the details, it does not move where the patient was registered.
+     */
+    private function provenance(UnitView $unitView): array
+    {
+        return [
+            'institution_id'     => $unitView->unit->institution_id,
+            'registered_unit_id' => $unitView->unit_id,
+            'registered_by'      => Auth::id(),
+            'registered_at'      => now(),
+        ];
+    }
+
+    /**
+     * A `return` parameter is attacker-controllable, so only an in-app path is
+     * ever honoured — an absolute URL to another host would turn this page into
+     * an open redirect wearing the hospital's domain.
+     */
+    private function safeReturnUrl(?string $url): ?string
+    {
+        if (! $url) {
+            return null;
+        }
+
+        // Must be a site-relative path: one leading slash, no scheme, no host.
+        if (! preg_match('#^/(?!/)[^\\\\]*$#', $url)) {
+            return null;
+        }
+
+        return url($url);
+    }
+
     // -----------------------------------------------------------------------
     // GET /{unitView}/patients/{patient}/edit  — show edit form
     // -----------------------------------------------------------------------
@@ -219,24 +388,9 @@ class PatientController extends Controller
     {
         $this->authorizeView($unitView);
 
-        $data = $request->validate([
-            'name'             => 'required|string|max:255',
-            'phn'              => "nullable|string|max:20|unique:patients,phn,{$patient->id}",
-            'dob'              => 'nullable|date|before:today',
-            'age'              => 'nullable|integer|min:0|max:150',
-            'gender'           => 'required|in:male,female,other',
-            'nic'              => "nullable|string|max:20|unique:patients,nic,{$patient->id}",
-            'mobile'           => "nullable|string|max:20|unique:patients,mobile,{$patient->id}",
-            'guardian_nic'     => 'nullable|string|max:20',
-            'guardian_mobile'  => 'nullable|string|max:20',
-            'address'          => 'required|string|max:1000',
-        ]);
+        $data = $this->normalise($request->validate($this->registrationRules($patient)));
 
-        $data['phn']    = $data['phn']    ?: null;
-        $data['nic']    = $data['nic']    ?: null;
-        $data['mobile'] = $data['mobile'] ?: null;
-
-        $patient->update($data);
+        $patient->update($this->registrationData($data, $patient));
 
         return redirect()
             ->route('clinical.show', $unitView->id)
