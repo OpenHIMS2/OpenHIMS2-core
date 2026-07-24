@@ -25084,7 +25084,7 @@ CREATE TABLE `users` (
 --
 
 INSERT INTO `users` (`id`, `name`, `email`, `phone`, `dob`, `gender`, `address`, `designation`, `specialty`, `qualification`, `registration_no`, `bio`, `profile_image`, `role`, `email_verified_at`, `password`, `remember_token`, `created_at`, `updated_at`, `institution_id`) VALUES
-(1, 'Administrator', 'admin@phims.lk', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'admin', NULL, '$2y$12$uIqkMPyDlExgOIj0jQCRyu2GexIC2LNpr0J.P8Y3fdZZE6kHSDdbq', NULL, '2026-07-12 23:39:43', '2026-07-14 22:05:52', NULL),
+(1, 'Administrator', 'admin', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'admin', NULL, '$2a$12$DigmV9pnp.ubESDeRuRtuuocgCsF2HwZCnXmj2e835tDvU3UaRUte', NULL, '2026-07-12 23:39:43', '2026-07-14 22:05:52', NULL),
 (89, 'test user', 'test@example.com', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'unit_admin', NULL, '$2y$12$pKkYDwDgY2XjU2PJq67xHuzxqJ.kgcczp057VLZ8LtQToFDxsM5Oa', NULL, '2026-07-22 04:12:09', '2026-07-23 00:28:00', 9);
 
 -- --------------------------------------------------------
